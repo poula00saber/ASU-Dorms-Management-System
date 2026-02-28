@@ -152,5 +152,6 @@ namespace ASUDorms.Domain.Entities
         public virtual ICollection<MealTransaction> MealTransactions { get; set; }
         public virtual ICollection<PaymentExemption> PaymentExemptions { get; set; }
         public virtual ICollection<PaymentTransaction> PaymentTransactions { get; set; }
+        public virtual ICollection<OutstandingPaymentItem> OutstandingPaymentItems { get; set; }
     }
 }

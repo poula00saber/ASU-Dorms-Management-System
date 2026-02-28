@@ -17,6 +17,7 @@ namespace ASUDorms.Domain.Interfaces
         IRepository<MealTransaction> MealTransactions { get; }
          IRepository<PaymentExemption> PaymentExemptions { get; }
         IRepository<PaymentTransaction> PaymentTransactions { get; }
+        IRepository<OutstandingPaymentItem> OutstandingPaymentItems { get; }
         Task<int> SaveChangesAsync();
         Task BeginTransactionAsync();
         Task CommitTransactionAsync();

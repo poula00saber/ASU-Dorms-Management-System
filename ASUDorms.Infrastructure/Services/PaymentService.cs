@@ -1,5 +1,6 @@
 ﻿using ASUDorms.Application.DTOs.Common;
 using ASUDorms.Application.DTOs.Payments;
+using ASUDorms.Application.DTOs.Reports;
 using ASUDorms.Application.Interfaces;
 using ASUDorms.Domain.Entities;
 using ASUDorms.Domain.Enums;
@@ -17,12 +18,14 @@ namespace ASUDorms.Infrastructure.Services
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly IAuthService _authService;
+        private readonly IReportService _reportService;
         private readonly ILogger<PaymentService> _logger;
 
-        public PaymentService(IUnitOfWork unitOfWork, IAuthService authService, ILogger<PaymentService> logger)
+        public PaymentService(IUnitOfWork unitOfWork, IAuthService authService, IReportService reportService, ILogger<PaymentService> logger)
         {
             _unitOfWork = unitOfWork;
             _authService = authService;
+            _reportService = reportService;
             _logger = logger;
         }
 
@@ -257,6 +260,26 @@ namespace ASUDorms.Infrastructure.Services
                     student.StudentId, payment.Amount);
             }
 
+            // Find and revert any tile that was paid by this payment transaction
+            // Match by student + receipt number + amount + payment type
+            var matchingTile = await _unitOfWork.OutstandingPaymentItems
+                .Query()
+                .Where(o => o.StudentNationalId == payment.StudentNationalId
+                    && o.IsPaid
+                    && !o.IsDeleted
+                    && o.Amount == payment.Amount)
+                .OrderByDescending(o => o.UpdatedAt)
+                .FirstOrDefaultAsync();
+
+            if (matchingTile != null)
+            {
+                matchingTile.IsPaid = false;
+                matchingTile.PaidAmount = 0;
+                _unitOfWork.OutstandingPaymentItems.Update(matchingTile);
+                _logger.LogDebug("Reverted tile to unpaid: TileId={TileId}, StudentId={StudentId}",
+                    matchingTile.Id, payment.StudentNationalId);
+            }
+
             // Soft delete
             payment.IsDeleted = true;
             _unitOfWork.PaymentTransactions.Update(payment);
@@ -300,6 +323,13 @@ namespace ASUDorms.Infrastructure.Services
             _logger.LogDebug("Payment summary retrieved: StudentId={StudentId}, TotalPaid={TotalPaid}, Outstanding={OutstandingAmount}",
                 student.StudentId, totalPaid, student.OutstandingAmount);
 
+            // Get outstanding tiles
+            var outstandingTiles = await _unitOfWork.OutstandingPaymentItems
+                .Query()
+                .Where(o => o.StudentNationalId == studentNationalId && !o.IsPaid && !o.IsDeleted)
+                .OrderByDescending(o => o.CreatedAt)
+                .ToListAsync();
+
             return new PaymentSummaryDto
             {
                 StudentNationalId = student.NationalId,
@@ -308,7 +338,8 @@ namespace ASUDorms.Infrastructure.Services
                 TotalPaid = totalPaid,
                 OutstandingAmount = student.OutstandingAmount,
                 LastPaymentDate = lastPayment?.PaymentDate,
-                RecentTransactions = recentTransactions
+                RecentTransactions = recentTransactions,
+                OutstandingTiles = outstandingTiles.Select(MapToOutstandingTileDto).ToList()
             };
         }
 
@@ -814,6 +845,9 @@ namespace ASUDorms.Infrastructure.Services
 
             _logger.LogInformation("Getting available dorm types for bulk fees: DormLocationId={DormLocationId}", dormLocationId);
 
+            // Get the dorm location to read stored monthly fees
+            var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+
             // Get all dorm types used in the current dorm location
             var dormTypeCounts = await _unitOfWork.Students
                 .Query()
@@ -832,7 +866,14 @@ namespace ASUDorms.Infrastructure.Services
                 DormTypeId = (int)x.DormType,
                 DormTypeName = GetDormTypeName(x.DormType),
                 StudentCount = x.TotalCount,
-                NonExemptCount = x.NonExemptCount
+                NonExemptCount = x.NonExemptCount,
+                StoredMonthlyFee = dormLocation != null ? x.DormType switch
+                {
+                    DormType.Regular => dormLocation.MonthlyFeeRegular,
+                    DormType.Premium => dormLocation.MonthlyFeePremium,
+                    DormType.Hotel => dormLocation.MonthlyFeeHotel,
+                    _ => 0
+                } : 0
             }).OrderBy(d => d.DormTypeId).ToList();
 
             _logger.LogInformation("Found {Count} dorm types for bulk fees in dorm location {DormLocationId}",
@@ -850,18 +891,35 @@ namespace ASUDorms.Infrastructure.Services
                 throw new UnauthorizedAccessException("المستخدم غير مرتبط برقم دار");
             }
 
-            if (dto.DormTypeAmounts == null || dto.DormTypeAmounts.Count == 0)
-            {
-                throw new ArgumentException("يجب تحديد المبالغ لنوع سكن واحد على الأقل");
-            }
-
             if (string.IsNullOrWhiteSpace(dto.Month))
             {
                 throw new ArgumentException("الشهر مطلوب");
             }
 
+            // Get dorm location for stored fees
+            var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+            if (dormLocation == null)
+                throw new InvalidOperationException("السكن غير موجود");
+
+            // If DormTypeAmounts not provided, use stored values from DormLocation
+            var dormTypeAmounts = dto.DormTypeAmounts ?? new Dictionary<int, decimal>();
+            if (dormTypeAmounts.Count == 0)
+            {
+                if (dormLocation.MonthlyFeeRegular > 0)
+                    dormTypeAmounts[(int)DormType.Regular] = dormLocation.MonthlyFeeRegular;
+                if (dormLocation.MonthlyFeePremium > 0)
+                    dormTypeAmounts[(int)DormType.Premium] = dormLocation.MonthlyFeePremium;
+                if (dormLocation.MonthlyFeeHotel > 0)
+                    dormTypeAmounts[(int)DormType.Hotel] = dormLocation.MonthlyFeeHotel;
+            }
+
+            if (dormTypeAmounts.Count == 0)
+            {
+                throw new ArgumentException("يجب تحديد المبالغ لنوع سكن واحد على الأقل أو تعيين الرسوم الشهرية في إعدادات السكن");
+            }
+
             _logger.LogInformation("Starting bulk monthly fees: DormLocationId={DormLocationId}, Month={Month}, DormTypes={DormTypeCount}",
-                dormLocationId, dto.Month, dto.DormTypeAmounts.Count);
+                dormLocationId, dto.Month, dormTypeAmounts.Count);
 
             var result = new BulkFeesResultDto { Success = false };
             int totalProcessed = 0;
@@ -885,13 +943,13 @@ namespace ASUDorms.Infrastructure.Services
                     int dormTypeId = (int)groupedStudents.Key;
                     
                     // Check if this dorm type has a fee amount specified
-                    if (!dto.DormTypeAmounts.ContainsKey(dormTypeId))
+                    if (!dormTypeAmounts.ContainsKey(dormTypeId))
                     {
                         _logger.LogDebug("No fee amount specified for dorm type {DormType}, skipping", dormTypeId);
                         continue;
                     }
 
-                    decimal feeAmount = dto.DormTypeAmounts[dormTypeId];
+                    decimal feeAmount = dormTypeAmounts[dormTypeId];
 
                     if (feeAmount <= 0)
                     {
@@ -907,6 +965,22 @@ namespace ASUDorms.Infrastructure.Services
                         student.HasOutstandingPayment = true;
 
                         _unitOfWork.Students.Update(student);
+
+                        // Create outstanding payment tile
+                        var tile = new OutstandingPaymentItem
+                        {
+                            DormLocationId = dormLocationId,
+                            StudentNationalId = student.NationalId,
+                            StudentId = student.StudentId,
+                            Reason = OutstandingReason.MonthlyFees,
+                            Amount = feeAmount,
+                            PaidAmount = 0,
+                            IsPaid = false,
+                            Description = dto.Description ?? $"رسوم شهرية - {dto.Month}",
+                            PeriodReference = dto.Month
+                        };
+                        await _unitOfWork.OutstandingPaymentItems.AddAsync(tile);
+
                         totalProcessed++;
                         totalAmountAdded += feeAmount;
                     }
@@ -951,6 +1025,407 @@ namespace ASUDorms.Infrastructure.Services
                 DormType.Premium => "مميز",
                 DormType.Hotel => "فندقي",
                 _ => dormType.ToString()
+            };
+        }
+
+        // =====================================================
+        // OUTSTANDING PAYMENT TILES
+        // =====================================================
+
+        public async Task<List<StudentOutstandingTilesDto>> GetStudentsWithOutstandingTilesAsync(string? search = null)
+        {
+            var dormLocationId = _authService.GetDormIdFromHeaderOrToken();
+
+            _logger.LogDebug("Getting students with outstanding tiles: DormLocationId={DormLocationId}, Search={Search}",
+                dormLocationId, search ?? "none");
+
+            var studentsQuery = _unitOfWork.Students
+                .Query()
+                .Where(s => s.DormLocationId == dormLocationId && !s.IsDeleted && s.HasOutstandingPayment);
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                studentsQuery = studentsQuery.Where(s =>
+                    s.StudentId.Contains(search) ||
+                    s.NationalId.Contains(search) ||
+                    s.FirstName.Contains(search) ||
+                    s.LastName.Contains(search));
+            }
+
+            var students = await studentsQuery
+                .OrderBy(s => s.BuildingNumber)
+                .ThenBy(s => s.FirstName)
+                .ToListAsync();
+
+            var studentNationalIds = students.Select(s => s.NationalId).ToList();
+
+            var allTiles = await _unitOfWork.OutstandingPaymentItems
+                .Query()
+                .Where(o => studentNationalIds.Contains(o.StudentNationalId) && !o.IsPaid && !o.IsDeleted)
+                .OrderByDescending(o => o.CreatedAt)
+                .ToListAsync();
+
+            var tilesByStudent = allTiles.GroupBy(t => t.StudentNationalId).ToDictionary(g => g.Key, g => g.ToList());
+
+            return students.Select(s => new StudentOutstandingTilesDto
+            {
+                StudentNationalId = s.NationalId,
+                StudentId = s.StudentId,
+                StudentName = $"{s.FirstName} {s.LastName}",
+                BuildingNumber = s.BuildingNumber,
+                RoomNumber = s.RoomNumber,
+                Faculty = s.Faculty,
+                TotalOutstandingAmount = s.OutstandingAmount,
+                IsExemptFromFees = s.IsExemptFromFees,
+                Tiles = tilesByStudent.TryGetValue(s.NationalId, out var tiles)
+                    ? tiles.Select(MapToOutstandingTileDto).ToList()
+                    : new List<OutstandingPaymentItemDto>()
+            }).ToList();
+        }
+
+        public async Task<StudentOutstandingTilesDto> GetStudentOutstandingTilesAsync(string studentNationalId)
+        {
+            var student = await _unitOfWork.Students
+                .Query()
+                .FirstOrDefaultAsync(s => s.NationalId == studentNationalId && !s.IsDeleted);
+
+            if (student == null)
+                throw new KeyNotFoundException($"الطالب بالرقم القومي '{studentNationalId}' غير موجود");
+
+            var tiles = await _unitOfWork.OutstandingPaymentItems
+                .Query()
+                .Where(o => o.StudentNationalId == studentNationalId && !o.IsPaid && !o.IsDeleted)
+                .OrderByDescending(o => o.CreatedAt)
+                .ToListAsync();
+
+            return new StudentOutstandingTilesDto
+            {
+                StudentNationalId = student.NationalId,
+                StudentId = student.StudentId,
+                StudentName = $"{student.FirstName} {student.LastName}",
+                BuildingNumber = student.BuildingNumber,
+                RoomNumber = student.RoomNumber,
+                Faculty = student.Faculty,
+                TotalOutstandingAmount = student.OutstandingAmount,
+                IsExemptFromFees = student.IsExemptFromFees,
+                Tiles = tiles.Select(MapToOutstandingTileDto).ToList()
+            };
+        }
+
+        public async Task<PaymentTransactionDto> PayOutstandingTileAsync(int tileId, PayOutstandingTileDto dto)
+        {
+            _logger.LogInformation("Paying outstanding tile: TileId={TileId}, ReceiptNumber={ReceiptNumber}", tileId, dto.ReceiptNumber);
+
+            var tile = await _unitOfWork.OutstandingPaymentItems
+                .Query()
+                .FirstOrDefaultAsync(o => o.Id == tileId && !o.IsDeleted);
+
+            if (tile == null)
+                throw new KeyNotFoundException($"بند المستحقات بالرقم {tileId} غير موجود");
+
+            if (tile.IsPaid)
+                throw new InvalidOperationException("هذا البند مدفوع بالفعل");
+
+            var student = await _unitOfWork.Students
+                .Query()
+                .FirstOrDefaultAsync(s => s.NationalId == tile.StudentNationalId && !s.IsDeleted);
+
+            if (student == null)
+                throw new KeyNotFoundException($"الطالب غير موجود");
+
+            var currentUser = await _authService.GetCurrentUserAsync();
+            var dormLocationId = _authService.GetSelectedDormLocationId();
+            var egyptTime = GetEgyptTime();
+            var payAmount = tile.RemainingAmount;
+
+            // Map OutstandingReason to PaymentType
+            var paymentType = tile.Reason switch
+            {
+                OutstandingReason.MonthlyFees => PaymentType.MonthlyFee,
+                OutstandingReason.MissedMeals => PaymentType.MissedMealPenalty,
+                OutstandingReason.LostReplacement => PaymentType.LostReplacement,
+                OutstandingReason.Other => PaymentType.Other,
+                _ => PaymentType.Other
+            };
+
+            // Create payment transaction
+            var paymentTransaction = new PaymentTransaction
+            {
+                DormLocationId = dormLocationId,
+                StudentNationalId = tile.StudentNationalId,
+                StudentId = tile.StudentId,
+                Amount = payAmount,
+                PaymentType = paymentType,
+                PaymentDate = egyptTime.Date,
+                ReceiptNumber = dto.ReceiptNumber,
+                Month = tile.PeriodReference != null && tile.PeriodReference.Contains('-')
+                    ? int.TryParse(tile.PeriodReference.Split('-').Last(), out var m) ? m : null
+                    : null,
+                Year = tile.PeriodReference != null && tile.PeriodReference.Contains('-')
+                    ? int.TryParse(tile.PeriodReference.Split('-').First(), out var y) ? y : null
+                    : null,
+                MissedMealsCount = tile.MissedMealsCount,
+                LastModifiedBy = currentUser.Username,
+                CreatedAt = egyptTime,
+                UpdatedAt = egyptTime
+            };
+
+            await _unitOfWork.PaymentTransactions.AddAsync(paymentTransaction);
+
+            // Mark tile as paid
+            tile.PaidAmount = tile.Amount;
+            tile.IsPaid = true;
+            tile.UpdatedAt = egyptTime;
+            _unitOfWork.OutstandingPaymentItems.Update(tile);
+
+            // Deduct from student outstanding amount
+            student.OutstandingAmount -= payAmount;
+            if (student.OutstandingAmount < 0)
+                student.OutstandingAmount = 0;
+            student.HasOutstandingPayment = student.OutstandingAmount > 0;
+            student.UpdatedAt = egyptTime;
+            _unitOfWork.Students.Update(student);
+
+            await _unitOfWork.SaveChangesAsync();
+
+            _logger.LogInformation("Tile {TileId} paid successfully: Amount={Amount}, StudentId={StudentId}",
+                tileId, payAmount, student.StudentId);
+
+            return MapToPaymentTransactionDto(paymentTransaction, student);
+        }
+
+        // =====================================================
+        // BULK MISSED MEALS
+        // =====================================================
+
+        public async Task<BulkMissedMealsResultDto> BulkAddMissedMealFeesAsync(BulkMissedMealsDto dto)
+        {
+            var dormLocationId = _authService.GetDormIdFromHeaderOrToken();
+
+            if (dormLocationId == 0)
+                throw new UnauthorizedAccessException("المستخدم غير مرتبط برقم دار");
+
+            if (dto.FromDate > dto.ToDate)
+                throw new ArgumentException("تاريخ البداية لا يمكن أن يكون بعد تاريخ النهاية");
+
+            _logger.LogInformation("Starting bulk missed meals: DormLocationId={DormLocationId}, FromDate={FromDate}, ToDate={ToDate}, GlobalExemption={GlobalExemption}",
+                dormLocationId, dto.FromDate.ToString("yyyy-MM-dd"), dto.ToDate.ToString("yyyy-MM-dd"), dto.ApplyGlobalExemption);
+
+            var result = new BulkMissedMealsResultDto { Success = false };
+
+            try
+            {
+                // Get dorm location for missed meal fee
+                var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+                if (dormLocation == null)
+                    throw new InvalidOperationException("السكن غير موجود");
+
+                if (dormLocation.MissedMealFeeAmount <= 0)
+                    throw new InvalidOperationException("لم يتم تحديد رسوم الوجبات الفائتة لهذا السكن");
+
+                var missedMealFee = dormLocation.MissedMealFeeAmount;
+                result.MissedMealFeePerMeal = missedMealFee;
+
+                // Get the missed meals report for the date range
+                var absenceReport = await _reportService.GetMealAbsenceReportAsync(dto.FromDate, dto.ToDate);
+
+                // Get ALL students (missed meals applies to everyone, even exempted from fees)
+                var allStudents = await _unitOfWork.Students
+                    .Query()
+                    .Where(s => s.DormLocationId == dormLocationId && !s.IsDeleted)
+                    .ToListAsync();
+
+                var studentsByNationalId = allStudents.ToDictionary(s => s.NationalId, s => s);
+
+                int totalProcessed = 0;
+                int totalMissedMeals = 0;
+                decimal totalAmountAdded = 0;
+
+                // Process each building's students from the report
+                foreach (var building in absenceReport.Buildings)
+                {
+                    foreach (var studentAbsence in building.Students)
+                    {
+                        if (!studentsByNationalId.TryGetValue(studentAbsence.StudentNationalId, out var student))
+                            continue;
+
+                        var missedCount = studentAbsence.TotalMissedMeals;
+                        if (missedCount <= 0)
+                            continue;
+
+                        var feeAmount = missedCount * missedMealFee;
+
+                        // Create outstanding payment tile
+                        var tile = new OutstandingPaymentItem
+                        {
+                            DormLocationId = dormLocationId,
+                            StudentNationalId = student.NationalId,
+                            StudentId = student.StudentId,
+                            Reason = OutstandingReason.MissedMeals,
+                            Amount = feeAmount,
+                            PaidAmount = 0,
+                            IsPaid = false,
+                            MissedMealsCount = missedCount,
+                            Description = $"وجبات فائتة ({missedCount} وجبة) من {dto.FromDate:yyyy-MM-dd} إلى {dto.ToDate:yyyy-MM-dd}",
+                            PeriodReference = $"{dto.FromDate:yyyy-MM-dd}_{dto.ToDate:yyyy-MM-dd}"
+                        };
+                        await _unitOfWork.OutstandingPaymentItems.AddAsync(tile);
+
+                        // Update student totals
+                        student.OutstandingAmount += feeAmount;
+                        student.HasOutstandingPayment = true;
+                        _unitOfWork.Students.Update(student);
+
+                        totalProcessed++;
+                        totalMissedMeals += missedCount;
+                        totalAmountAdded += feeAmount;
+                    }
+                }
+
+                // Handle global exemption if requested
+                if (dto.ApplyGlobalExemption)
+                {
+                    var today = DateTime.Today;
+                    var lastDayOfMonth = new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month), 23, 59, 59);
+
+                    dormLocation.HasGlobalExemption = true;
+                    dormLocation.GlobalExemptionStartDate = today;
+                    dormLocation.GlobalExemptionEndDate = lastDayOfMonth;
+
+                    result.GlobalExemptionApplied = true;
+                    result.GlobalExemptionEndDate = lastDayOfMonth;
+
+                    _logger.LogInformation("Global exemption applied: DormLocationId={DormLocationId}, StartDate={StartDate}, EndDate={EndDate}",
+                        dormLocationId, today.ToString("yyyy-MM-dd"), lastDayOfMonth.ToString("yyyy-MM-dd"));
+                }
+
+                await _unitOfWork.SaveChangesAsync();
+
+                result.Success = true;
+                result.TotalStudentsProcessed = totalProcessed;
+                result.TotalMissedMealsFound = totalMissedMeals;
+                result.TotalAmountAdded = totalAmountAdded;
+                result.Message = $"تم إضافة رسوم الوجبات الفائتة بنجاح لـ {totalProcessed} طالب ({totalMissedMeals} وجبة) بإجمالي {totalAmountAdded:F2}";
+
+                _logger.LogInformation("Bulk missed meals completed: Students={Students}, Meals={Meals}, Amount={Amount}",
+                    totalProcessed, totalMissedMeals, totalAmountAdded);
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error during bulk missed meals: DormLocationId={DormLocationId}", dormLocationId);
+                result.Success = false;
+                result.Message = $"خطأ: {ex.Message}";
+                return result;
+            }
+        }
+
+        // =====================================================
+        // GLOBAL EXEMPTION
+        // =====================================================
+
+        public async Task<GlobalExemptionStatusDto> GetGlobalExemptionStatusAsync()
+        {
+            var dormLocationId = _authService.GetDormIdFromHeaderOrToken();
+            var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+
+            if (dormLocation == null)
+                throw new KeyNotFoundException("السكن غير موجود");
+
+            // Auto-expire if end date has passed
+            if (dormLocation.HasGlobalExemption &&
+                dormLocation.GlobalExemptionEndDate.HasValue &&
+                dormLocation.GlobalExemptionEndDate.Value.Date < DateTime.Today)
+            {
+                dormLocation.HasGlobalExemption = false;
+                dormLocation.GlobalExemptionStartDate = null;
+                dormLocation.GlobalExemptionEndDate = null;
+                await _unitOfWork.SaveChangesAsync();
+            }
+
+            return new GlobalExemptionStatusDto
+            {
+                DormLocationId = dormLocationId,
+                HasGlobalExemption = dormLocation.HasGlobalExemption,
+                StartDate = dormLocation.GlobalExemptionStartDate,
+                EndDate = dormLocation.GlobalExemptionEndDate
+            };
+        }
+
+        public async Task<GlobalExemptionStatusDto> SetGlobalExemptionAsync(bool enable)
+        {
+            var dormLocationId = _authService.GetDormIdFromHeaderOrToken();
+            var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+
+            if (dormLocation == null)
+                throw new KeyNotFoundException("السكن غير موجود");
+
+            if (enable)
+            {
+                var today = DateTime.Today;
+                var lastDayOfMonth = new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month), 23, 59, 59);
+
+                dormLocation.HasGlobalExemption = true;
+                dormLocation.GlobalExemptionStartDate = today;
+                dormLocation.GlobalExemptionEndDate = lastDayOfMonth;
+
+                _logger.LogInformation("Global exemption enabled: DormLocationId={DormLocationId}, End={EndDate}",
+                    dormLocationId, lastDayOfMonth.ToString("yyyy-MM-dd"));
+            }
+            else
+            {
+                dormLocation.HasGlobalExemption = false;
+                dormLocation.GlobalExemptionStartDate = null;
+                dormLocation.GlobalExemptionEndDate = null;
+
+                _logger.LogInformation("Global exemption disabled: DormLocationId={DormLocationId}", dormLocationId);
+            }
+
+            await _unitOfWork.SaveChangesAsync();
+
+            return new GlobalExemptionStatusDto
+            {
+                DormLocationId = dormLocationId,
+                HasGlobalExemption = dormLocation.HasGlobalExemption,
+                StartDate = dormLocation.GlobalExemptionStartDate,
+                EndDate = dormLocation.GlobalExemptionEndDate
+            };
+        }
+
+        // =====================================================
+        // MAPPING HELPERS
+        // =====================================================
+
+        private OutstandingPaymentItemDto MapToOutstandingTileDto(OutstandingPaymentItem tile)
+        {
+            return new OutstandingPaymentItemDto
+            {
+                Id = tile.Id,
+                StudentNationalId = tile.StudentNationalId,
+                StudentId = tile.StudentId,
+                Reason = tile.Reason,
+                ReasonDisplay = GetOutstandingReasonDisplay(tile.Reason),
+                Amount = tile.Amount,
+                PaidAmount = tile.PaidAmount,
+                RemainingAmount = tile.RemainingAmount,
+                IsPaid = tile.IsPaid,
+                Description = tile.Description,
+                MissedMealsCount = tile.MissedMealsCount,
+                PeriodReference = tile.PeriodReference,
+                CreatedAt = tile.CreatedAt
+            };
+        }
+
+        private string GetOutstandingReasonDisplay(OutstandingReason reason)
+        {
+            return reason switch
+            {
+                OutstandingReason.MonthlyFees => "رسوم شهرية",
+                OutstandingReason.MissedMeals => "وجبات فائتة",
+                OutstandingReason.LostReplacement => "بدل فاقد",
+                OutstandingReason.Other => "أخرى",
+                _ => reason.ToString()
             };
         }
     }

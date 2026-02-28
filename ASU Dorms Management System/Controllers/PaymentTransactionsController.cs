@@ -319,6 +319,186 @@ namespace ASU_Dorms_Management_System.Controllers
             }
         }
 
+        // =====================================================
+        // OUTSTANDING PAYMENT TILES ENDPOINTS
+        // =====================================================
+
+        /// <summary>
+        /// Get all students with outstanding payment tiles (for the payment page)
+        /// </summary>
+        [HttpGet("outstanding-tiles")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> GetStudentsWithOutstandingTiles([FromQuery] string? search = null)
+        {
+            _logger.LogDebug("Getting students with outstanding tiles");
+
+            try
+            {
+                var result = await _paymentService.GetStudentsWithOutstandingTilesAsync(search);
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting students with outstanding tiles");
+                return StatusCode(500, new { message = "خطأ في جلب بيانات المستحقات", error = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Get outstanding tiles for a specific student
+        /// </summary>
+        [HttpGet("outstanding-tiles/{studentNationalId}")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> GetStudentOutstandingTiles(string studentNationalId)
+        {
+            _logger.LogDebug("Getting outstanding tiles for student: {StudentNationalId}", HashString(studentNationalId));
+
+            try
+            {
+                var result = await _paymentService.GetStudentOutstandingTilesAsync(studentNationalId);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting student outstanding tiles");
+                return StatusCode(500, new { message = "خطأ في جلب بيانات المستحقات", error = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Pay a specific outstanding tile (creates payment transaction + marks tile as paid)
+        /// </summary>
+        [HttpPost("outstanding-tiles/{tileId}/pay")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> PayOutstandingTile(int tileId, [FromBody] PayOutstandingTileDto dto)
+        {
+            _logger.LogInformation("Paying outstanding tile: TileId={TileId}", tileId);
+
+            try
+            {
+                var result = await _paymentService.PayOutstandingTileAsync(tileId, dto);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error paying outstanding tile: TileId={TileId}", tileId);
+                return StatusCode(500, new { message = "خطأ في عملية الدفع", error = ex.Message });
+            }
+        }
+
+        // =====================================================
+        // BULK MISSED MEALS ENDPOINT
+        // =====================================================
+
+        /// <summary>
+        /// Bulk add missed meal fees for all students based on absence report
+        /// </summary>
+        [HttpPost("bulk/add-missed-meals")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> BulkAddMissedMealFees([FromBody] BulkMissedMealsDto dto)
+        {
+            _logger.LogInformation("Adding bulk missed meal fees: FromDate={FromDate}, ToDate={ToDate}, GlobalExemption={GlobalExemption}",
+                dto.FromDate.ToString("yyyy-MM-dd"), dto.ToDate.ToString("yyyy-MM-dd"), dto.ApplyGlobalExemption);
+
+            try
+            {
+                var result = await _paymentService.BulkAddMissedMealFeesAsync(dto);
+
+                if (result.Success)
+                {
+                    _logger.LogInformation("Bulk missed meals added successfully: Students={Students}, Amount={Amount}",
+                        result.TotalStudentsProcessed, result.TotalAmountAdded);
+                    return Ok(result);
+                }
+                else
+                {
+                    _logger.LogWarning("Bulk missed meals failed: {Message}", result.Message);
+                    return BadRequest(result);
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(new { message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error adding bulk missed meal fees");
+                return StatusCode(500, new { message = "خطأ في إضافة رسوم الوجبات الفائتة", error = ex.Message });
+            }
+        }
+
+        // =====================================================
+        // GLOBAL EXEMPTION ENDPOINTS
+        // =====================================================
+
+        /// <summary>
+        /// Get global exemption status for the current dorm location
+        /// </summary>
+        [HttpGet("global-exemption")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> GetGlobalExemptionStatus()
+        {
+            try
+            {
+                var result = await _paymentService.GetGlobalExemptionStatusAsync();
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting global exemption status");
+                return StatusCode(500, new { message = "خطأ في جلب حالة الإعفاء العام", error = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Enable or disable global exemption for the current dorm location
+        /// </summary>
+        [HttpPost("global-exemption")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> SetGlobalExemption([FromQuery] bool enable)
+        {
+            _logger.LogInformation("Setting global exemption: Enable={Enable}", enable);
+
+            try
+            {
+                var result = await _paymentService.SetGlobalExemptionAsync(enable);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error setting global exemption");
+                return StatusCode(500, new { message = "خطأ في تحديث الإعفاء العام", error = ex.Message });
+            }
+        }
+
         private string HashString(string input)
         {
             if (string.IsNullOrEmpty(input)) return "null";

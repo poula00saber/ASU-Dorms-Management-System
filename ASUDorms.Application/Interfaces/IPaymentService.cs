@@ -40,5 +40,17 @@ namespace ASUDorms.Application.Interfaces
         // BULK MONTHLY FEES:
         Task<List<DormTypeAvailableDto>> GetAvailableDormTypesForBulkFeesAsync();
         Task<BulkFeesResultDto> BulkAddMonthlyFeesAsync(BulkMonthlyFeesDto dto);
+
+        // OUTSTANDING PAYMENT TILES:
+        Task<List<StudentOutstandingTilesDto>> GetStudentsWithOutstandingTilesAsync(string? search = null);
+        Task<StudentOutstandingTilesDto> GetStudentOutstandingTilesAsync(string studentNationalId);
+        Task<PaymentTransactionDto> PayOutstandingTileAsync(int tileId, PayOutstandingTileDto dto);
+
+        // BULK MISSED MEALS:
+        Task<BulkMissedMealsResultDto> BulkAddMissedMealFeesAsync(BulkMissedMealsDto dto);
+
+        // GLOBAL EXEMPTION:
+        Task<GlobalExemptionStatusDto> GetGlobalExemptionStatusAsync();
+        Task<GlobalExemptionStatusDto> SetGlobalExemptionAsync(bool enable);
     }
 }

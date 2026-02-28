@@ -7,10 +7,10 @@ namespace ASUDorms.Application.DTOs.Payments
     public class BulkMonthlyFeesDto
     {
         /// <summary>
-        /// Dictionary of DormType (1=Regular, 2=Premium, 3=Hotel) to amount
+        /// Dictionary of DormType (1=Regular, 2=Premium, 3=Hotel) to amount.
+        /// If empty/null, uses the stored monthly fee amounts from DormLocation.
         /// </summary>
-        [Required]
-        public Dictionary<int, decimal> DormTypeAmounts { get; set; } = new();
+        public Dictionary<int, decimal>? DormTypeAmounts { get; set; }
 
         /// <summary>
         /// Month and year for which fees are being added (e.g., "2025-01")
@@ -39,5 +39,10 @@ namespace ASUDorms.Application.DTOs.Payments
         public string DormTypeName { get; set; }
         public int StudentCount { get; set; }
         public int NonExemptCount { get; set; }
+
+        /// <summary>
+        /// The stored monthly fee for this dorm type from DormLocation settings
+        /// </summary>
+        public decimal StoredMonthlyFee { get; set; }
     }
 }

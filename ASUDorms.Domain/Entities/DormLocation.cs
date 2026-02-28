@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ASUDorms.Domain.Entities
 {
@@ -25,11 +26,28 @@ namespace ASUDorms.Domain.Entities
         public TimeSpan LunchEndTime { get; set; } = new TimeSpan(21, 0, 0);              // 9:00 PM
 
         // Dynamic missed meal fee
+        [Column(TypeName = "decimal(18,2)")]
         public decimal MissedMealFeeAmount { get; set; } = 0;
+
+        // Stored monthly fee amounts per dorm type (used when bulk-adding monthly fees)
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal MonthlyFeeRegular { get; set; } = 0;
+
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal MonthlyFeePremium { get; set; } = 0;
+
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal MonthlyFeeHotel { get; set; } = 0;
+
+        // Global Exemption - allows all students to eat even with outstanding payments
+        public bool HasGlobalExemption { get; set; } = false;
+        public DateTime? GlobalExemptionStartDate { get; set; }
+        public DateTime? GlobalExemptionEndDate { get; set; }
 
         // Navigation Properties
         public virtual ICollection<AppUser> Users { get; set; }
         public virtual ICollection<Student> Students { get; set; }
         public virtual ICollection<MealTransaction> MealTransactions { get; set; }
+        public virtual ICollection<OutstandingPaymentItem> OutstandingPaymentItems { get; set; }
     }
 }

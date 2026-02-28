@@ -318,28 +318,8 @@ namespace ASUDorms.Infrastructure.Services
 
                     foreach (var student in buildingGroup)
                     {
-                        bool isEligible = true;
-
-                        for (var date = fromDate.Date; date <= toDate.Date; date = date.AddDays(1))
-                        {
-                            if (student.IsExemptFromFees) continue;
-
-                            if (student.HasOutstandingPayment)
-                            {
-                                var hasValidExemption = paymentExemptions
-                                    .Any(pe => pe.StudentNationalId == student.NationalId &&
-                                              pe.StartDate.Date <= date &&
-                                              pe.EndDate.Date >= date);
-
-                                if (!hasValidExemption)
-                                {
-                                    isEligible = false;
-                                    break;
-                                }
-                            }
-                        }
-
-                        if (!isEligible) continue;
+                        // All students are included - no eligibility filter.
+                        // Students with outstanding amounts must still appear so bulk missed meals can add fees to them.
 
                         var studentHolidays = holidays.Where(h => h.StudentNationalId == student.NationalId).ToList();
                         var studentMealTransactions = mealTransactions
@@ -355,9 +335,9 @@ namespace ASUDorms.Infrastructure.Services
                             }
                         }
 
-                        int missedBreakfast = 0;
+                        // BreakfastDinner = 1 meal, Lunch = 1 meal → 2 meals per day total
+                        int missedBreakfastDinner = 0;
                         int missedLunch = 0;
-                        int missedDinner = 0;
 
                         for (var date = fromDate.Date; date <= toDate.Date; date = date.AddDays(1))
                         {
@@ -375,8 +355,7 @@ namespace ASUDorms.Infrastructure.Services
 
                                 if (!hadBreakfastDinner)
                                 {
-                                    missedBreakfast++;
-                                    missedDinner++;
+                                    missedBreakfastDinner++;
                                 }
 
                                 var hadLunch = dayTransactions.Any(m =>
@@ -389,7 +368,7 @@ namespace ASUDorms.Infrastructure.Services
                             }
                         }
 
-                        int totalMissedMeals = missedBreakfast + missedLunch + missedDinner;
+                        int totalMissedMeals = missedBreakfastDinner + missedLunch;
 
                         if (totalMissedMeals > 0)
                         {
@@ -405,9 +384,9 @@ namespace ASUDorms.Infrastructure.Services
                                 RoomNumber = student.RoomNumber,
                                 Faculty = student.Faculty,
                                 Grade = student.Grade,
-                                MissedBreakfastCount = missedBreakfast,
+                                MissedBreakfastCount = missedBreakfastDinner,
                                 MissedLunchCount = missedLunch,
-                                MissedDinnerCount = missedDinner,
+                                MissedDinnerCount = 0, // BreakfastDinner is a single meal type
                                 TotalMissedMeals = totalMissedMeals,
                                 TotalPenalty = penalty,
                                 DaysOnHoliday = daysOnHoliday,

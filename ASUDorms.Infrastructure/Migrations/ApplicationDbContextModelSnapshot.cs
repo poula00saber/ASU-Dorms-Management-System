@@ -94,6 +94,15 @@ namespace ASUDorms.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("GlobalExemptionEndDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("GlobalExemptionStartDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("HasGlobalExemption")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
@@ -120,6 +129,45 @@ namespace ASUDorms.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("DormLocations");
+                });
+
+            modelBuilder.Entity("ASUDorms.Domain.Entities.DormLocationMonthlyFee", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DormLocationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DormTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("MonthlyFeeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DormLocationId")
+                        .HasDatabaseName("IX_DormLocationMonthlyFees_DormLocation");
+
+                    b.HasIndex("DormLocationId", "DormTypeId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DormLocationMonthlyFees_Unique");
+
+                    b.ToTable("DormLocationMonthlyFees");
                 });
 
             modelBuilder.Entity("ASUDorms.Domain.Entities.Holiday", b =>
@@ -273,6 +321,81 @@ namespace ASUDorms.Infrastructure.Migrations
                             DisplayName = "Lunch",
                             Name = "Lunch"
                         });
+                });
+
+            modelBuilder.Entity("ASUDorms.Domain.Entities.OutstandingPaymentItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("DormLocationId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsPaid")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("LastModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("MissedMealsCount")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("PeriodReference")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("StudentId")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("StudentNationalId")
+                        .IsRequired()
+                        .HasMaxLength(25)
+                        .HasColumnType("nvarchar(25)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DormLocationId")
+                        .HasDatabaseName("IX_OutstandingPaymentItems_DormLocation");
+
+                    b.HasIndex("StudentNationalId")
+                        .HasDatabaseName("IX_OutstandingPaymentItems_Student");
+
+                    b.HasIndex("StudentNationalId", "Reason", "IsPaid")
+                        .HasDatabaseName("IX_OutstandingPaymentItems_Student_Reason_IsPaid");
+
+                    b.ToTable("OutstandingPaymentItems");
                 });
 
             modelBuilder.Entity("ASUDorms.Domain.Entities.PaymentExemption", b =>
@@ -618,6 +741,17 @@ namespace ASUDorms.Infrastructure.Migrations
                     b.Navigation("DormLocation");
                 });
 
+            modelBuilder.Entity("ASUDorms.Domain.Entities.DormLocationMonthlyFee", b =>
+                {
+                    b.HasOne("ASUDorms.Domain.Entities.DormLocation", "DormLocation")
+                        .WithMany("MonthlyFees")
+                        .HasForeignKey("DormLocationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DormLocation");
+                });
+
             modelBuilder.Entity("ASUDorms.Domain.Entities.Holiday", b =>
                 {
                     b.HasOne("ASUDorms.Domain.Entities.Student", "Student")
@@ -664,6 +798,25 @@ namespace ASUDorms.Infrastructure.Migrations
                     b.Navigation("Student");
                 });
 
+            modelBuilder.Entity("ASUDorms.Domain.Entities.OutstandingPaymentItem", b =>
+                {
+                    b.HasOne("ASUDorms.Domain.Entities.DormLocation", "DormLocation")
+                        .WithMany("OutstandingPaymentItems")
+                        .HasForeignKey("DormLocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ASUDorms.Domain.Entities.Student", "Student")
+                        .WithMany("OutstandingPaymentItems")
+                        .HasForeignKey("StudentNationalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DormLocation");
+
+                    b.Navigation("Student");
+                });
+
             modelBuilder.Entity("ASUDorms.Domain.Entities.PaymentExemption", b =>
                 {
                     b.HasOne("ASUDorms.Domain.Entities.Student", "Student")
@@ -701,6 +854,10 @@ namespace ASUDorms.Infrastructure.Migrations
                 {
                     b.Navigation("MealTransactions");
 
+                    b.Navigation("MonthlyFees");
+
+                    b.Navigation("OutstandingPaymentItems");
+
                     b.Navigation("Students");
 
                     b.Navigation("Users");
@@ -716,6 +873,8 @@ namespace ASUDorms.Infrastructure.Migrations
                     b.Navigation("Holidays");
 
                     b.Navigation("MealTransactions");
+
+                    b.Navigation("OutstandingPaymentItems");
 
                     b.Navigation("PaymentExemptions");
 

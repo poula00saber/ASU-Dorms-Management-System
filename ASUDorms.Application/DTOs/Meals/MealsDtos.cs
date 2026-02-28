@@ -35,6 +35,11 @@ namespace ASUDorms.Application.DTOs.Meals
         public string LunchStartTime { get; set; }
         public string LunchEndTime { get; set; }
         public decimal MissedMealFeeAmount { get; set; }
+
+        // Monthly fee amounts per dorm type
+        public decimal MonthlyFeeRegular { get; set; }
+        public decimal MonthlyFeePremium { get; set; }
+        public decimal MonthlyFeeHotel { get; set; }
     }
 
     public class AllDormLocationSettingsDto
@@ -51,5 +56,16 @@ namespace ASUDorms.Application.DTOs.Meals
     public class BulkUpdateMealSettingsDto
     {
         public bool AllowCombinedMealScan { get; set; }
+    }
+
+    /// <summary>
+    /// Update monthly fee amounts for a specific dorm location
+    /// </summary>
+    public class UpdateDormLocationMonthlyFeesDto
+    {
+        public int DormLocationId { get; set; }
+        public decimal MonthlyFeeRegular { get; set; }
+        public decimal MonthlyFeePremium { get; set; }
+        public decimal MonthlyFeeHotel { get; set; }
     }
 }

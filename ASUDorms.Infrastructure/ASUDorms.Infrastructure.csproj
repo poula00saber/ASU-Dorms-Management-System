@@ -22,4 +22,8 @@
     <ProjectReference Include="..\ASUDorms.Domain\ASUDorms.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Helpers\" />
+  </ItemGroup>
+
 </Project>

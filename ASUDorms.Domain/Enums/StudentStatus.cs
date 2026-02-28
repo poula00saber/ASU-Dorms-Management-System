@@ -40,6 +40,14 @@ namespace ASUDorms.Domain.Enums
         LostReplacement=3,
         Other = 4
     }
+
+    public enum OutstandingReason
+    {
+        MonthlyFees = 1,       // رسوم شهرية
+        MissedMeals = 2,       // وجبات فائتة
+        LostReplacement = 3,   // بدل فاقد
+        Other = 4              // أخرى
+    }
 }
 
 

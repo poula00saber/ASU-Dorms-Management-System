@@ -24,6 +24,7 @@ namespace ASUDorms.Infrastructure.Data
         public DbSet<MealTransaction> MealTransactions { get; set; }
         public DbSet<PaymentTransaction> PaymentTransactions { get; set; }
         public DbSet<PaymentExemption> PaymentExemptions { get; set; }
+        public DbSet<OutstandingPaymentItem> OutstandingPaymentItems { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

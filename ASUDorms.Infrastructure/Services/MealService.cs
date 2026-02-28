@@ -124,21 +124,36 @@ namespace ASUDorms.Infrastructure.Services
             {
                 if (!student.IsExemptFromFees)
                 {
-                    var hasValidExemption = await _unitOfWork.PaymentExemptions.Query()
-                        .AnyAsync(pe => pe.StudentNationalId == student.NationalId &&
-                                       pe.IsActive &&
-                                       pe.StartDate.Date <= today &&
-                                       pe.EndDate.Date >= today);
+                    // Check global exemption first
+                    var hasGlobalExemption = dormLocation.HasGlobalExemption &&
+                        dormLocation.GlobalExemptionStartDate.HasValue &&
+                        dormLocation.GlobalExemptionEndDate.HasValue &&
+                        dormLocation.GlobalExemptionStartDate.Value.Date <= today &&
+                        dormLocation.GlobalExemptionEndDate.Value.Date >= today;
 
-                    if (!hasValidExemption)
+                    if (!hasGlobalExemption)
                     {
-                        _logger.LogWarning("Outstanding payment: StudentId={StudentId}", student.StudentId);
-                        return new MealScanResultDto
+                        var hasValidExemption = await _unitOfWork.PaymentExemptions.Query()
+                            .AnyAsync(pe => pe.StudentNationalId == student.NationalId &&
+                                           pe.IsActive &&
+                                           pe.StartDate.Date <= today &&
+                                           pe.EndDate.Date >= today);
+
+                        if (!hasValidExemption)
                         {
-                            Success = false,
-                            Message = "يوجد مستحقات مالية معلقة - يرجى مراجعة الإدارة",
-                            Student = MapToStudentDto(student)
-                        };
+                            _logger.LogWarning("Outstanding payment: StudentId={StudentId}", student.StudentId);
+                            return new MealScanResultDto
+                            {
+                                Success = false,
+                                Message = "يوجد مستحقات مالية معلقة - يرجى مراجعة الإدارة",
+                                Student = MapToStudentDto(student)
+                            };
+                        }
+                    }
+                    else
+                    {
+                        _logger.LogDebug("Global exemption active for DormLocationId={DormLocationId}, allowing student {StudentId}",
+                            dormLocationId, student.StudentId);
                     }
                 }
             }
@@ -305,21 +320,38 @@ namespace ASUDorms.Infrastructure.Services
             {
                 if (!student.IsExemptFromFees)
                 {
-                    var hasValidExemption = await _unitOfWork.PaymentExemptions.Query()
-                        .AnyAsync(pe => pe.StudentNationalId == student.NationalId &&
-                                       pe.IsActive &&
-                                       pe.StartDate.Date <= today &&
-                                       pe.EndDate.Date >= today);
+                    // Check global exemption first
+                    var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+                    var hasGlobalExemption = dormLocation != null &&
+                        dormLocation.HasGlobalExemption &&
+                        dormLocation.GlobalExemptionStartDate.HasValue &&
+                        dormLocation.GlobalExemptionEndDate.HasValue &&
+                        dormLocation.GlobalExemptionStartDate.Value.Date <= today &&
+                        dormLocation.GlobalExemptionEndDate.Value.Date >= today;
 
-                    if (!hasValidExemption)
+                    if (!hasGlobalExemption)
                     {
-                        _logger.LogWarning("Outstanding payment: StudentId={StudentId}", student.StudentId);
-                        return new MealScanResultDto
+                        var hasValidExemption = await _unitOfWork.PaymentExemptions.Query()
+                            .AnyAsync(pe => pe.StudentNationalId == student.NationalId &&
+                                           pe.IsActive &&
+                                           pe.StartDate.Date <= today &&
+                                           pe.EndDate.Date >= today);
+
+                        if (!hasValidExemption)
                         {
-                            Success = false,
-                            Message = "يوجد مستحقات مالية معلقة - يرجى مراجعة الإدارة",
-                            Student = MapToStudentDto(student)
-                        };
+                            _logger.LogWarning("Outstanding payment: StudentId={StudentId}", student.StudentId);
+                            return new MealScanResultDto
+                            {
+                                Success = false,
+                                Message = "يوجد مستحقات مالية معلقة - يرجى مراجعة الإدارة",
+                                Student = MapToStudentDto(student)
+                            };
+                        }
+                    }
+                    else
+                    {
+                        _logger.LogDebug("Global exemption active for DormLocationId={DormLocationId}, allowing student {StudentId}",
+                            dormLocationId, student.StudentId);
                     }
                 }
             }
@@ -454,7 +486,10 @@ namespace ASUDorms.Infrastructure.Services
                     BreakfastDinnerEndTime = FormatTime(d.BreakfastDinnerEndTime),
                     LunchStartTime = FormatTime(d.LunchStartTime),
                     LunchEndTime = FormatTime(d.LunchEndTime),
-                    MissedMealFeeAmount = d.MissedMealFeeAmount
+                    MissedMealFeeAmount = d.MissedMealFeeAmount,
+                    MonthlyFeeRegular = d.MonthlyFeeRegular,
+                    MonthlyFeePremium = d.MonthlyFeePremium,
+                    MonthlyFeeHotel = d.MonthlyFeeHotel
                 }).ToList()
             };
         }
@@ -488,6 +523,28 @@ namespace ASUDorms.Infrastructure.Services
             }
 
             await _unitOfWork.SaveChangesAsync();
+            return true;
+        }
+
+        public async Task<bool> UpdateDormLocationMonthlyFeesAsync(UpdateDormLocationMonthlyFeesDto dto)
+        {
+            var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dto.DormLocationId);
+
+            if (dormLocation == null)
+            {
+                _logger.LogError("Dorm location not found: DormLocationId={DormLocationId}", dto.DormLocationId);
+                return false;
+            }
+
+            dormLocation.MonthlyFeeRegular = dto.MonthlyFeeRegular;
+            dormLocation.MonthlyFeePremium = dto.MonthlyFeePremium;
+            dormLocation.MonthlyFeeHotel = dto.MonthlyFeeHotel;
+
+            await _unitOfWork.SaveChangesAsync();
+
+            _logger.LogInformation("Monthly fees updated for DormLocationId={DormLocationId}: Regular={Regular}, Premium={Premium}, Hotel={Hotel}",
+                dto.DormLocationId, dto.MonthlyFeeRegular, dto.MonthlyFeePremium, dto.MonthlyFeeHotel);
+
             return true;
         }
 

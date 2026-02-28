@@ -15,5 +15,6 @@ namespace ASUDorms.Application.DTOs.Payments
         public decimal OutstandingAmount { get; set; }
         public DateTime? LastPaymentDate { get; set; }
         public List<PaymentTransactionDto> RecentTransactions { get; set; }
+        public List<OutstandingPaymentItemDto> OutstandingTiles { get; set; } = new();
     }
 }

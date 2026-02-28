@@ -185,6 +185,28 @@ namespace ASU_Dorms_Management_System.Controllers
             return BadRequest(new { message = "فشل في تحديث المواقع" });
         }
 
+        /// <summary>
+        /// Update monthly fee amounts per dorm type for a specific dorm location (Registration only)
+        /// </summary>
+        [HttpPut("monthly-fees")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> UpdateDormLocationMonthlyFees([FromBody] UpdateDormLocationMonthlyFeesDto dto)
+        {
+            _logger.LogInformation("Updating monthly fees for DormLocationId={DormLocationId}: Regular={Regular}, Premium={Premium}, Hotel={Hotel}",
+                dto.DormLocationId, dto.MonthlyFeeRegular, dto.MonthlyFeePremium, dto.MonthlyFeeHotel);
+
+            var success = await _mealService.UpdateDormLocationMonthlyFeesAsync(dto);
+
+            if (success)
+            {
+                _logger.LogInformation("Monthly fees updated successfully for DormLocationId={DormLocationId}", dto.DormLocationId);
+                return Ok(new { message = "تم تحديث رسوم الإيجار الشهري بنجاح" });
+            }
+
+            _logger.LogError("Failed to update monthly fees for DormLocationId={DormLocationId}", dto.DormLocationId);
+            return BadRequest(new { message = "فشل في تحديث رسوم الإيجار الشهري" });
+        }
+
         private string HashString(string input)
         {
             if (string.IsNullOrEmpty(input)) return "null";

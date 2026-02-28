@@ -15,5 +15,8 @@ namespace ASUDorms.Application.Interfaces
         Task<AllDormLocationSettingsDto> GetAllDormLocationsSettingsAsync();
         Task<bool> UpdateDormLocationMealSettingAsync(UpdateDormLocationMealSettingDto dto);
         Task<bool> BulkUpdateAllDormLocationsAsync(BulkUpdateMealSettingsDto dto);
+
+        // Monthly fee amounts per dorm type (stored in DormLocation)
+        Task<bool> UpdateDormLocationMonthlyFeesAsync(UpdateDormLocationMonthlyFeesDto dto);
     }
 }
