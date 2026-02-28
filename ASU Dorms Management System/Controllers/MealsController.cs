@@ -192,8 +192,8 @@ namespace ASU_Dorms_Management_System.Controllers
         [Authorize(Roles = "Registration")]
         public async Task<IActionResult> UpdateDormLocationMonthlyFees([FromBody] UpdateDormLocationMonthlyFeesDto dto)
         {
-            _logger.LogInformation("Updating monthly fees for DormLocationId={DormLocationId}: Regular={Regular}, Premium={Premium}, Hotel={Hotel}",
-                dto.DormLocationId, dto.MonthlyFeeRegular, dto.MonthlyFeePremium, dto.MonthlyFeeHotel);
+            _logger.LogInformation("Updating monthly fees for DormLocationId={DormLocationId} with {Count} fee types",
+                dto.DormLocationId, dto.MonthlyFees?.Count ?? 0);
 
             var success = await _mealService.UpdateDormLocationMonthlyFeesAsync(dto);
 

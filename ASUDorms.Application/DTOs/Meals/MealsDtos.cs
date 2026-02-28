@@ -36,10 +36,12 @@ namespace ASUDorms.Application.DTOs.Meals
         public string LunchEndTime { get; set; }
         public decimal MissedMealFeeAmount { get; set; }
 
-        // Monthly fee amounts per dorm type
-        public decimal MonthlyFeeRegular { get; set; }
-        public decimal MonthlyFeePremium { get; set; }
-        public decimal MonthlyFeeHotel { get; set; }
+        /// <summary>
+        /// Monthly fee amounts per dorm type (from DormLocationMonthlyFees table)
+        /// Key = DormType enum value (1=Regular, 2=Premium, 3=Hotel, etc.)
+        /// Value = Monthly fee amount
+        /// </summary>
+        public Dictionary<int, decimal> MonthlyFees { get; set; } = new();
     }
 
     public class AllDormLocationSettingsDto
@@ -60,12 +62,17 @@ namespace ASUDorms.Application.DTOs.Meals
 
     /// <summary>
     /// Update monthly fee amounts for a specific dorm location
+    /// Accepts a dictionary of DormType IDs to fee amounts
+    /// The backend will handle creating/updating DormLocationMonthlyFee records
     /// </summary>
     public class UpdateDormLocationMonthlyFeesDto
     {
         public int DormLocationId { get; set; }
-        public decimal MonthlyFeeRegular { get; set; }
-        public decimal MonthlyFeePremium { get; set; }
-        public decimal MonthlyFeeHotel { get; set; }
+
+        /// <summary>
+        /// Dictionary of DormType ID to monthly fee amount
+        /// Example: { "1": 500.00, "2": 800.00, "3": 1200.00 }
+        /// </summary>
+        public Dictionary<int, decimal> MonthlyFees { get; set; } = new();
     }
 }

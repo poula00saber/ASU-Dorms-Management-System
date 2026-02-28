@@ -5,6 +5,7 @@ using ASUDorms.Domain.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -474,24 +475,37 @@ namespace ASUDorms.Infrastructure.Services
                 .OrderBy(d => d.Id)
                 .ToListAsync();
 
-            return new AllDormLocationSettingsDto
+            var result = new AllDormLocationSettingsDto
             {
-                DormLocations = dormLocations.Select(d => new DormLocationMealSettingsDto
-                {
-                    Id = d.Id,
-                    Name = d.Name,
-                    AllowCombinedMealScan = d.AllowCombinedMealScan,
-                    IsActive = d.IsActive,
-                    BreakfastDinnerStartTime = FormatTime(d.BreakfastDinnerStartTime),
-                    BreakfastDinnerEndTime = FormatTime(d.BreakfastDinnerEndTime),
-                    LunchStartTime = FormatTime(d.LunchStartTime),
-                    LunchEndTime = FormatTime(d.LunchEndTime),
-                    MissedMealFeeAmount = d.MissedMealFeeAmount,
-                    MonthlyFeeRegular = d.MonthlyFeeRegular,
-                    MonthlyFeePremium = d.MonthlyFeePremium,
-                    MonthlyFeeHotel = d.MonthlyFeeHotel
-                }).ToList()
+                DormLocations = new List<DormLocationMealSettingsDto>()
             };
+
+            // For each dorm location, get its monthly fees from the normalized table
+            foreach (var dormLocation in dormLocations)
+            {
+                var monthlyFees = await _unitOfWork.DormLocationMonthlyFees
+                    .Query()
+                    .Where(mf => mf.DormLocationId == dormLocation.Id)
+                    .ToListAsync();
+
+                var feesDict = monthlyFees.ToDictionary(mf => mf.DormTypeId, mf => mf.MonthlyFeeAmount);
+
+                result.DormLocations.Add(new DormLocationMealSettingsDto
+                {
+                    Id = dormLocation.Id,
+                    Name = dormLocation.Name,
+                    AllowCombinedMealScan = dormLocation.AllowCombinedMealScan,
+                    IsActive = dormLocation.IsActive,
+                    BreakfastDinnerStartTime = FormatTime(dormLocation.BreakfastDinnerStartTime),
+                    BreakfastDinnerEndTime = FormatTime(dormLocation.BreakfastDinnerEndTime),
+                    LunchStartTime = FormatTime(dormLocation.LunchStartTime),
+                    LunchEndTime = FormatTime(dormLocation.LunchEndTime),
+                    MissedMealFeeAmount = dormLocation.MissedMealFeeAmount,
+                    MonthlyFees = feesDict
+                });
+            }
+
+            return result;
         }
 
         public async Task<bool> UpdateDormLocationMealSettingAsync(UpdateDormLocationMealSettingDto dto)
@@ -536,16 +550,66 @@ namespace ASUDorms.Infrastructure.Services
                 return false;
             }
 
-            dormLocation.MonthlyFeeRegular = dto.MonthlyFeeRegular;
-            dormLocation.MonthlyFeePremium = dto.MonthlyFeePremium;
-            dormLocation.MonthlyFeeHotel = dto.MonthlyFeeHotel;
+            if (dto.MonthlyFees == null || dto.MonthlyFees.Count == 0)
+            {
+                _logger.LogWarning("No monthly fees provided: DormLocationId={DormLocationId}", dto.DormLocationId);
+                return false;
+            }
 
-            await _unitOfWork.SaveChangesAsync();
+            try
+            {
+                // Get existing fees for this dorm location
+                var existingFees = await _unitOfWork.DormLocationMonthlyFees
+                    .Query()
+                    .Where(mf => mf.DormLocationId == dto.DormLocationId)
+                    .ToListAsync();
 
-            _logger.LogInformation("Monthly fees updated for DormLocationId={DormLocationId}: Regular={Regular}, Premium={Premium}, Hotel={Hotel}",
-                dto.DormLocationId, dto.MonthlyFeeRegular, dto.MonthlyFeePremium, dto.MonthlyFeeHotel);
+                var existingDict = existingFees.ToDictionary(mf => mf.DormTypeId);
 
-            return true;
+                // Update or create fees
+                foreach (var (dormTypeId, feeAmount) in dto.MonthlyFees)
+                {
+                    if (existingDict.TryGetValue(dormTypeId, out var existingFee))
+                    {
+                        // Update existing
+                        existingFee.MonthlyFeeAmount = feeAmount;
+                        _unitOfWork.DormLocationMonthlyFees.Update(existingFee);
+                    }
+                    else
+                    {
+                        // Create new
+                        var newFee = new DormLocationMonthlyFee
+                        {
+                            DormLocationId = dto.DormLocationId,
+                            DormTypeId = dormTypeId,
+                            MonthlyFeeAmount = feeAmount
+                        };
+                        await _unitOfWork.DormLocationMonthlyFees.AddAsync(newFee);
+                    }
+                }
+
+                // Delete fees not in the new list
+                var feesToDelete = existingFees
+                    .Where(ef => !dto.MonthlyFees.ContainsKey(ef.DormTypeId))
+                    .ToList();
+
+                foreach (var fee in feesToDelete)
+                {
+                    _unitOfWork.DormLocationMonthlyFees.Delete(fee);
+                }
+
+                await _unitOfWork.SaveChangesAsync();
+
+                _logger.LogInformation("Monthly fees updated for DormLocationId={DormLocationId}: {Count} fees updated",
+                    dto.DormLocationId, dto.MonthlyFees.Count);
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error updating monthly fees for DormLocationId={DormLocationId}", dto.DormLocationId);
+                return false;
+            }
         }
 
         private string FormatTime(TimeSpan time)

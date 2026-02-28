@@ -118,6 +118,15 @@ namespace ASUDorms.Infrastructure.Migrations
                     b.Property<decimal>("MissedMealFeeAmount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal>("MonthlyFeeHotel")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MonthlyFeePremium")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MonthlyFeeRegular")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -152,7 +161,6 @@ namespace ASUDorms.Infrastructure.Migrations
                         .HasColumnType("bit");
 
                     b.Property<decimal>("MonthlyFeeAmount")
-                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<DateTime?>("UpdatedAt")
@@ -160,12 +168,7 @@ namespace ASUDorms.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DormLocationId")
-                        .HasDatabaseName("IX_DormLocationMonthlyFees_DormLocation");
-
-                    b.HasIndex("DormLocationId", "DormTypeId")
-                        .IsUnique()
-                        .HasDatabaseName("IX_DormLocationMonthlyFees_Unique");
+                    b.HasIndex("DormLocationId");
 
                     b.ToTable("DormLocationMonthlyFees");
                 });
@@ -744,7 +747,7 @@ namespace ASUDorms.Infrastructure.Migrations
             modelBuilder.Entity("ASUDorms.Domain.Entities.DormLocationMonthlyFee", b =>
                 {
                     b.HasOne("ASUDorms.Domain.Entities.DormLocation", "DormLocation")
-                        .WithMany("MonthlyFees")
+                        .WithMany()
                         .HasForeignKey("DormLocationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -853,8 +856,6 @@ namespace ASUDorms.Infrastructure.Migrations
             modelBuilder.Entity("ASUDorms.Domain.Entities.DormLocation", b =>
                 {
                     b.Navigation("MealTransactions");
-
-                    b.Navigation("MonthlyFees");
 
                     b.Navigation("OutstandingPaymentItems");
 
