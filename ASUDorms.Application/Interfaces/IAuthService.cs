@@ -10,6 +10,7 @@ namespace ASUDorms.Application.Interfaces
     {
         Task<LoginResponseDto> LoginAsync(LoginRequestDto request);
         Task<AppUser> GetCurrentUserAsync();
+        int GetCurrentUserId();
         int GetCurrentDormLocationId(); // User's assigned dorm
         Task<int> GetCurrentDormLocationIdAsync();
         int GetSelectedDormLocationId(); // SELECTED dorm (with header check)

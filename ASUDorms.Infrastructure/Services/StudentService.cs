@@ -393,6 +393,36 @@
                 return students.Select(MapToDto).ToList();
             }
 
+            public async Task<StudentDto> UpdateStudentOutstandingAmountAsync(string studentId, decimal amount, string? reason)
+            {
+                var dormLocationId = _authService.GetDormIdFromHeaderOrToken();
+
+                if (dormLocationId == 0)
+                {
+                    throw new UnauthorizedAccessException("المستخدم غير مرتبط بسكن");
+                }
+
+                var student = await _unitOfWork.Students
+                    .Query()
+                    .FirstOrDefaultAsync(s => s.StudentId == studentId && s.DormLocationId == dormLocationId);
+
+                if (student == null)
+                {
+                    throw new KeyNotFoundException("الطالب غير موجود");
+                }
+
+                student.OutstandingAmount += amount;
+                student.HasOutstandingPayment = student.OutstandingAmount > 0;
+
+                _unitOfWork.Students.Update(student);
+                await _unitOfWork.SaveChangesAsync();
+
+                _logger.LogInformation("Outstanding amount updated: StudentId={StudentId}, AddedAmount={Amount}, NewTotal={Total}, Reason={Reason}",
+                    studentId, amount, student.OutstandingAmount, reason ?? "N/A");
+
+                return MapToDto(student);
+            }
+
             public async Task DeleteStudentAsync(string studentId)
             {
                 var dormLocationId = _authService.GetDormIdFromHeaderOrToken(); // Changed from async

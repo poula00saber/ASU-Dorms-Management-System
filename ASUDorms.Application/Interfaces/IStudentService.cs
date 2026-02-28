@@ -17,6 +17,7 @@ namespace ASUDorms.Application.Interfaces
         Task<List<StudentDto>> GetAllStudentsAsync();
         Task<PagedResult<StudentDto>> GetStudentsPagedAsync(int pageNumber, int pageSize, string? search = null, string? filterBuilding = null, string? filterFaculty = null);
         Task DeleteStudentAsync(string studentId);
+        Task<StudentDto> UpdateStudentOutstandingAmountAsync(string studentId, decimal amount, string? reason);
         Task<string> UploadPhotoAsync(IFormFile file, string studentId);
         Task<List<StudentDto>> GetStudentsByDormLocationAsync(int dormLocationId);
 

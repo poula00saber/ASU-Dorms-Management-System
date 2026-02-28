@@ -508,7 +508,7 @@ namespace ASUDorms.Infrastructure.Services
                 return 0;
             }
         }
-        private int GetCurrentUserId()
+        public int GetCurrentUserId()
         {
             try
             {

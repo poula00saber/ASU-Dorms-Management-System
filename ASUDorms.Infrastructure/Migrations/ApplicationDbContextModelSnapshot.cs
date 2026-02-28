@@ -85,6 +85,12 @@ namespace ASUDorms.Infrastructure.Migrations
                     b.Property<bool>("AllowCombinedMealScan")
                         .HasColumnType("bit");
 
+                    b.Property<TimeSpan>("BreakfastDinnerEndTime")
+                        .HasColumnType("time");
+
+                    b.Property<TimeSpan>("BreakfastDinnerStartTime")
+                        .HasColumnType("time");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -93,6 +99,15 @@ namespace ASUDorms.Infrastructure.Migrations
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
+
+                    b.Property<TimeSpan>("LunchEndTime")
+                        .HasColumnType("time");
+
+                    b.Property<TimeSpan>("LunchStartTime")
+                        .HasColumnType("time");
+
+                    b.Property<decimal>("MissedMealFeeAmount")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("Name")
                         .IsRequired()

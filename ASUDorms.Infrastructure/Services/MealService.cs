@@ -28,6 +28,7 @@ namespace ASUDorms.Infrastructure.Services
             var nationalIdHash = HashString(request.NationalId);
 
             var dormLocationId = await _authService.GetCurrentDormLocationIdAsync();
+            var currentUserId = _authService.GetCurrentUserId();
             var today = DateTime.Today;
             var now = DateTime.Now;
 
@@ -83,10 +84,10 @@ namespace ASUDorms.Infrastructure.Services
                 };
             }
 
-            // Check if time is valid for combined meal (Lunch time: 1:00 PM - 9:00 PM)
+            // Check if time is valid for combined meal (use dynamic lunch time from settings)
             var currentTime = now.TimeOfDay;
-            var startTime = new TimeSpan(13, 0, 0);
-            var endTime = new TimeSpan(21, 0, 0);
+            var startTime = dormLocation.LunchStartTime;
+            var endTime = dormLocation.LunchEndTime;
 
             if (currentTime < startTime || currentTime > endTime)
             {
@@ -95,7 +96,7 @@ namespace ASUDorms.Infrastructure.Services
                 return new MealScanResultDto
                 {
                     Success = false,
-                    Message = "المسح المجمع متاح فقط من 1:00 م إلى 9:00 م",
+                    Message = $"المسح المجمع متاح فقط من {FormatTime(startTime)} إلى {FormatTime(endTime)}",
                     Student = MapToStudentDto(student)
                 };
             }
@@ -143,8 +144,12 @@ namespace ASUDorms.Infrastructure.Services
             }
 
             // Check if student already received meals today
+            // IgnoreQueryFilters to bypass the DormLocationId tenant filter
             var existingTransactions = await _unitOfWork.MealTransactions.Query()
+                .IgnoreQueryFilters()
                 .Where(mt => mt.StudentNationalId == student.NationalId &&
+                           mt.DormLocationId == dormLocationId &&
+                           !mt.IsDeleted &&
                            mt.Date.Date == today)
                 .ToListAsync();
 
@@ -174,7 +179,7 @@ namespace ASUDorms.Infrastructure.Services
                     MealTypeId = 1,
                     Date = now,
                     DormLocationId = dormLocationId,
-                    ScannedByUserId = dormLocationId,
+                    ScannedByUserId = currentUserId,
                     Time = now.TimeOfDay
                 };
                 await _unitOfWork.MealTransactions.AddAsync(breakfastDinnerTransaction);
@@ -190,7 +195,7 @@ namespace ASUDorms.Infrastructure.Services
                     MealTypeId = 2,
                     Date = now,
                     DormLocationId = dormLocationId,
-                    ScannedByUserId = dormLocationId,
+                    ScannedByUserId = currentUserId,
                     Time = now.TimeOfDay
                 };
                 await _unitOfWork.MealTransactions.AddAsync(lunchTransaction);
@@ -198,6 +203,9 @@ namespace ASUDorms.Infrastructure.Services
             }
 
             await _unitOfWork.SaveChangesAsync();
+
+            _logger.LogInformation("Combined scan saved {Count} transactions for StudentId={StudentId}",
+                transactionsCreated, student.StudentId);
 
             var message = transactionsCreated == 2
                 ? "تم مسح الوجبتين بنجاح (الإفطار/العشاء + الغداء)"
@@ -218,6 +226,7 @@ namespace ASUDorms.Infrastructure.Services
             var nationalIdHash = HashString(request.NationalId);
 
             var dormLocationId = await _authService.GetCurrentDormLocationIdAsync();
+            var currentUserId = _authService.GetCurrentUserId();
             var today = DateTime.Today;
             var now = DateTime.Now;
 
@@ -260,6 +269,7 @@ namespace ASUDorms.Infrastructure.Services
                 };
             }
 
+            // Use dynamic time validation
             if (!await IsTimeValidForMealTypeAsync(request.MealTypeId))
             {
                 _logger.LogWarning("Meal time invalid: MealType={MealType}, StudentId={StudentId}",
@@ -316,8 +326,11 @@ namespace ASUDorms.Infrastructure.Services
 
             // Check if student already received this meal today
             var previousTransaction = await _unitOfWork.MealTransactions.Query()
+                .IgnoreQueryFilters()
                 .Where(mt => mt.StudentNationalId == student.NationalId &&
                            mt.MealTypeId == request.MealTypeId &&
+                           mt.DormLocationId == dormLocationId &&
+                           !mt.IsDeleted &&
                            mt.Date.Date == today)
                 .FirstOrDefaultAsync();
 
@@ -341,7 +354,7 @@ namespace ASUDorms.Infrastructure.Services
                 MealTypeId = request.MealTypeId,
                 Date = now,
                 DormLocationId = dormLocationId,
-                ScannedByUserId = dormLocationId,
+                ScannedByUserId = currentUserId,
                 Time = now.TimeOfDay
             };
 
@@ -358,20 +371,20 @@ namespace ASUDorms.Infrastructure.Services
 
         public async Task<bool> IsTimeValidForMealTypeAsync(int mealTypeId)
         {
+            var dormLocationId = await _authService.GetCurrentDormLocationIdAsync();
+            var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
             var currentTime = DateTime.Now.TimeOfDay;
+
+            if (dormLocation == null) return false;
 
             if (mealTypeId == 1)
             {
-                var eveningStart = new TimeSpan(17, 0, 0);
-                var eveningEnd = new TimeSpan(21, 0, 0);
-                return currentTime >= eveningStart && currentTime <= eveningEnd;
+                return currentTime >= dormLocation.BreakfastDinnerStartTime && currentTime <= dormLocation.BreakfastDinnerEndTime;
             }
 
             if (mealTypeId == 2)
             {
-                var startTime = new TimeSpan(13, 0, 0);
-                var endTime = new TimeSpan(21, 0, 0);
-                return currentTime >= startTime && currentTime <= endTime;
+                return currentTime >= dormLocation.LunchStartTime && currentTime <= dormLocation.LunchEndTime;
             }
 
             return false;
@@ -384,7 +397,12 @@ namespace ASUDorms.Infrastructure.Services
 
             return new MealSettingsDto
             {
-                AllowCombinedMealScan = dormLocation?.AllowCombinedMealScan ?? false
+                AllowCombinedMealScan = dormLocation?.AllowCombinedMealScan ?? false,
+                BreakfastDinnerStartTime = FormatTime(dormLocation?.BreakfastDinnerStartTime ?? new TimeSpan(17, 0, 0)),
+                BreakfastDinnerEndTime = FormatTime(dormLocation?.BreakfastDinnerEndTime ?? new TimeSpan(21, 0, 0)),
+                LunchStartTime = FormatTime(dormLocation?.LunchStartTime ?? new TimeSpan(13, 0, 0)),
+                LunchEndTime = FormatTime(dormLocation?.LunchEndTime ?? new TimeSpan(21, 0, 0)),
+                MissedMealFeeAmount = dormLocation?.MissedMealFeeAmount ?? 0
             };
         }
 
@@ -400,6 +418,18 @@ namespace ASUDorms.Infrastructure.Services
             }
 
             dormLocation.AllowCombinedMealScan = dto.AllowCombinedMealScan;
+
+            if (dto.BreakfastDinnerStartTime != null)
+                dormLocation.BreakfastDinnerStartTime = TimeSpan.Parse(dto.BreakfastDinnerStartTime);
+            if (dto.BreakfastDinnerEndTime != null)
+                dormLocation.BreakfastDinnerEndTime = TimeSpan.Parse(dto.BreakfastDinnerEndTime);
+            if (dto.LunchStartTime != null)
+                dormLocation.LunchStartTime = TimeSpan.Parse(dto.LunchStartTime);
+            if (dto.LunchEndTime != null)
+                dormLocation.LunchEndTime = TimeSpan.Parse(dto.LunchEndTime);
+            if (dto.MissedMealFeeAmount.HasValue)
+                dormLocation.MissedMealFeeAmount = dto.MissedMealFeeAmount.Value;
+
             await _unitOfWork.SaveChangesAsync();
 
             return true;
@@ -419,7 +449,12 @@ namespace ASUDorms.Infrastructure.Services
                     Id = d.Id,
                     Name = d.Name,
                     AllowCombinedMealScan = d.AllowCombinedMealScan,
-                    IsActive = d.IsActive
+                    IsActive = d.IsActive,
+                    BreakfastDinnerStartTime = FormatTime(d.BreakfastDinnerStartTime),
+                    BreakfastDinnerEndTime = FormatTime(d.BreakfastDinnerEndTime),
+                    LunchStartTime = FormatTime(d.LunchStartTime),
+                    LunchEndTime = FormatTime(d.LunchEndTime),
+                    MissedMealFeeAmount = d.MissedMealFeeAmount
                 }).ToList()
             };
         }
@@ -454,6 +489,15 @@ namespace ASUDorms.Infrastructure.Services
 
             await _unitOfWork.SaveChangesAsync();
             return true;
+        }
+
+        private string FormatTime(TimeSpan time)
+        {
+            var hours = time.Hours;
+            var minutes = time.Minutes;
+            var period = hours >= 12 ? "م" : "ص";
+            var displayHour = hours > 12 ? hours - 12 : (hours == 0 ? 12 : hours);
+            return $"{displayHour}:{minutes:D2} {period}";
         }
 
         private StudentScanDto MapToStudentDto(Student student, DateTime? scanTime = null)

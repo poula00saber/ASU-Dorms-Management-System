@@ -180,6 +180,33 @@ namespace ASUDorms.WebAPI.Controllers
             }
         }
 
+        [HttpPut("{id}/outstanding-amount")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> UpdateOutstandingAmount(string id, [FromBody] UpdateStudentOutstandingDto dto)
+        {
+            _logger.LogInformation("Updating outstanding amount: StudentId={StudentId}, Amount={Amount}, Reason={Reason}",
+                id, dto.Amount, dto.Reason);
+
+            try
+            {
+                var student = await _studentService.UpdateStudentOutstandingAmountAsync(id, dto.Amount, dto.Reason);
+                return Ok(student);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error updating outstanding amount: StudentId={StudentId}", id);
+                return StatusCode(500, new { message = ex.Message });
+            }
+        }
+
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(string id)
         {

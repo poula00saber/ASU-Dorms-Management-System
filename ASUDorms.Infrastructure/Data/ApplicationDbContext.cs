@@ -34,15 +34,8 @@ namespace ASUDorms.Infrastructure.Data
 
             // ✅ KEEP soft delete filter
             modelBuilder.Entity<Student>().HasQueryFilter(s => !s.IsDeleted);
-            modelBuilder.Entity<MealTransaction>().HasQueryFilter(m => !m.IsDeleted);
 
-
-            ///problem of students not visible  where always ask from query but we need from header
-            //// Global query filter for multi-tenancy
-            //modelBuilder.Entity<Student>().HasQueryFilter(s =>
-            //    !s.IsDeleted &&
-            //    s.DormLocationId == GetCurrentDormLocationId());
-
+            // MealTransaction: soft delete + multi-tenancy filter
             modelBuilder.Entity<MealTransaction>().HasQueryFilter(m =>
                 !m.IsDeleted &&
                 m.DormLocationId == GetCurrentDormLocationId());

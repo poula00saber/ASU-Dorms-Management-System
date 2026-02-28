@@ -26,17 +26,37 @@ namespace ASUDorms.Infrastructure.Services
             {
                 var locations = new[]
                 {
-                    new DormLocation { Name = "Dorm Location 1", Address = "Cairo - Nasr City", IsActive = true },
-                    new DormLocation { Name = "Dorm Location 2", Address = "Giza - Dokki", IsActive = true },
-                    new DormLocation { Name = "Dorm Location 3", Address = "Alexandria - Smouha", IsActive = true },
-                    new DormLocation { Name = "Dorm Location 4", Address = "Cairo - Heliopolis", IsActive = true },
-                    new DormLocation { Name = "Dorm Location 5", Address = "Giza - Mohandessin", IsActive = true },
-                    new DormLocation { Name = "Dorm Location 6", Address = "Cairo - Maadi", IsActive = true },
-                    new DormLocation { Name = "Dorm Location 7", Address = "Cairo - New Cairo", IsActive = true }
+                    new DormLocation { Name = "مدينة طلبة العباسية", Address = "مدينة طلبة العباسية", IsActive = true, AllowCombinedMealScan = true, BreakfastDinnerStartTime = new TimeSpan(17, 0, 0), BreakfastDinnerEndTime = new TimeSpan(21, 0, 0), LunchStartTime = new TimeSpan(13, 0, 0), LunchEndTime = new TimeSpan(21, 0, 0), MissedMealFeeAmount = 0 },
+                    new DormLocation { Name = "مدينة طالبات مصر الجديدة", Address = "مدينة طالبات مصر الجديدة", IsActive = true, BreakfastDinnerStartTime = new TimeSpan(17, 0, 0), BreakfastDinnerEndTime = new TimeSpan(21, 0, 0), LunchStartTime = new TimeSpan(13, 0, 0), LunchEndTime = new TimeSpan(21, 0, 0), MissedMealFeeAmount = 0 },
+                    new DormLocation { Name = "مدينة نصر 1", Address = "مدينة نصر 1", IsActive = true, BreakfastDinnerStartTime = new TimeSpan(17, 0, 0), BreakfastDinnerEndTime = new TimeSpan(21, 0, 0), LunchStartTime = new TimeSpan(13, 0, 0), LunchEndTime = new TimeSpan(21, 0, 0), MissedMealFeeAmount = 0 },
+                    new DormLocation { Name = "مدينة نصر 2", Address = "مدينة نصر 2", IsActive = true, BreakfastDinnerStartTime = new TimeSpan(17, 0, 0), BreakfastDinnerEndTime = new TimeSpan(21, 0, 0), LunchStartTime = new TimeSpan(13, 0, 0), LunchEndTime = new TimeSpan(21, 0, 0), MissedMealFeeAmount = 0 },
+                    new DormLocation { Name = "زراعة أ", Address = "زراعة أ", IsActive = true, BreakfastDinnerStartTime = new TimeSpan(17, 0, 0), BreakfastDinnerEndTime = new TimeSpan(21, 0, 0), LunchStartTime = new TimeSpan(13, 0, 0), LunchEndTime = new TimeSpan(21, 0, 0), MissedMealFeeAmount = 0 },
+                    new DormLocation { Name = "زراعة ب", Address = "زراعة ب", IsActive = true, BreakfastDinnerStartTime = new TimeSpan(17, 0, 0), BreakfastDinnerEndTime = new TimeSpan(21, 0, 0), LunchStartTime = new TimeSpan(13, 0, 0), LunchEndTime = new TimeSpan(21, 0, 0), MissedMealFeeAmount = 0 },
+                    new DormLocation { Name = "الزيتون", Address = "الزيتون", IsActive = true, BreakfastDinnerStartTime = new TimeSpan(17, 0, 0), BreakfastDinnerEndTime = new TimeSpan(21, 0, 0), LunchStartTime = new TimeSpan(13, 0, 0), LunchEndTime = new TimeSpan(21, 0, 0), MissedMealFeeAmount = 0 }
                 };
 
                 await _context.DormLocations.AddRangeAsync(locations);
                 await _context.SaveChangesAsync();
+            }
+            else
+            {
+                // Fix existing rows: if meal times are midnight (00:00), set proper defaults
+                var locationsToFix = await _context.DormLocations
+                    .Where(d => d.BreakfastDinnerStartTime == TimeSpan.Zero && d.LunchStartTime == TimeSpan.Zero)
+                    .ToListAsync();
+
+                if (locationsToFix.Any())
+                {
+                    foreach (var loc in locationsToFix)
+                    {
+                        loc.BreakfastDinnerStartTime = new TimeSpan(17, 0, 0);
+                        loc.BreakfastDinnerEndTime = new TimeSpan(21, 0, 0);
+                        loc.LunchStartTime = new TimeSpan(13, 0, 0);
+                        loc.LunchEndTime = new TimeSpan(21, 0, 0);
+                    }
+                    await _context.SaveChangesAsync();
+                    Console.WriteLine($"  ✅ Fixed meal time defaults for {locationsToFix.Count} dorm locations");
+                }
             }
 
             // Seed Users if none exist (Password: Password123)

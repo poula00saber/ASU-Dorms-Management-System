@@ -1,6 +1,4 @@
-﻿// Add this property to your DormLocation entity class
-
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace ASUDorms.Domain.Entities
 {
@@ -18,8 +16,16 @@ namespace ASUDorms.Domain.Entities
 
         public bool IsActive { get; set; } = true;
 
-        // NEW PROPERTY - Add this
         public bool AllowCombinedMealScan { get; set; } = false;
+
+        // Dynamic meal scan time settings
+        public TimeSpan BreakfastDinnerStartTime { get; set; } = new TimeSpan(17, 0, 0);  // 5:00 PM
+        public TimeSpan BreakfastDinnerEndTime { get; set; } = new TimeSpan(21, 0, 0);    // 9:00 PM
+        public TimeSpan LunchStartTime { get; set; } = new TimeSpan(13, 0, 0);            // 1:00 PM
+        public TimeSpan LunchEndTime { get; set; } = new TimeSpan(21, 0, 0);              // 9:00 PM
+
+        // Dynamic missed meal fee
+        public decimal MissedMealFeeAmount { get; set; } = 0;
 
         // Navigation Properties
         public virtual ICollection<AppUser> Users { get; set; }
@@ -27,7 +33,3 @@ namespace ASUDorms.Domain.Entities
         public virtual ICollection<MealTransaction> MealTransactions { get; set; }
     }
 }
-
-// After adding this property, you'll need to create a migration:
-// Add-Migration AddAllowCombinedMealScanToDormLocation
-// Update-Database
