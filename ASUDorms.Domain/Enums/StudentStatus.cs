@@ -19,13 +19,6 @@ namespace ASUDorms.Domain.Enums
         Other = 3
     }
 
-    public enum DormType
-    {
-        Regular = 1,
-        Premium = 2,
-        Hotel=3,
-    }
-
     public enum UserRole
     {
         Registration = 1,

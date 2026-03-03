@@ -13,5 +13,15 @@ namespace ASUDorms.Application.DTOs.Reports
         public List<StudentAbsenceDetailDto> Students { get; set; }
         public int TotalMissedMeals { get; set; }
         public decimal TotalPenalty { get; set; }
+
+        /// <summary>
+        /// Number of students in this building whose missed meal fees have been paid
+        /// </summary>
+        public int PaidStudents { get; set; }
+
+        /// <summary>
+        /// Number of students in this building whose missed meal fees are still unpaid
+        /// </summary>
+        public int UnpaidStudents { get; set; }
     }
 }

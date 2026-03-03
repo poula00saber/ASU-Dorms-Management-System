@@ -29,16 +29,6 @@ namespace ASUDorms.Domain.Entities
         [Column(TypeName = "decimal(18,2)")]
         public decimal MissedMealFeeAmount { get; set; } = 0;
 
-        // Stored monthly fee amounts per dorm type (used when bulk-adding monthly fees)
-        [Column(TypeName = "decimal(18,2)")]
-        public decimal MonthlyFeeRegular { get; set; } = 0;
-
-        [Column(TypeName = "decimal(18,2)")]
-        public decimal MonthlyFeePremium { get; set; } = 0;
-
-        [Column(TypeName = "decimal(18,2)")]
-        public decimal MonthlyFeeHotel { get; set; } = 0;
-
         // Global Exemption - allows all students to eat even with outstanding payments
         public bool HasGlobalExemption { get; set; } = false;
         public DateTime? GlobalExemptionStartDate { get; set; }
@@ -49,5 +39,6 @@ namespace ASUDorms.Domain.Entities
         public virtual ICollection<Student> Students { get; set; }
         public virtual ICollection<MealTransaction> MealTransactions { get; set; }
         public virtual ICollection<OutstandingPaymentItem> OutstandingPaymentItems { get; set; }
+        public virtual ICollection<DormTypeConfiguration> DormTypeConfigurations { get; set; }
     }
 }

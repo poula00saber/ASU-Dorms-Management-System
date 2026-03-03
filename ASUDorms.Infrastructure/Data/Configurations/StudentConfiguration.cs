@@ -30,8 +30,9 @@ namespace ASUDorms.Infrastructure.Data.Configurations
             builder.Property(s => s.Religion)
                 .HasConversion<string>();
 
-            builder.Property(s => s.DormType)
-                .HasConversion<string>();
+            builder.Property(s => s.DormTypeName)
+                .HasMaxLength(50)
+                .IsRequired();
 
             // Indexes for better query performance
             builder.HasIndex(s => s.NationalId)

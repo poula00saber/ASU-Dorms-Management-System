@@ -1,10 +1,10 @@
-﻿using ASUDorms.Domain.Enums;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using ASUDorms.Domain.Enums;
 
 namespace ASUDorms.Application.DTOs.Students
 {
@@ -64,8 +64,12 @@ namespace ASUDorms.Application.DTOs.Students
         [Range(0, 100)]
         public decimal? HighSchoolPercentage { get; set; }
 
+        /// <summary>
+        /// Dorm type name (e.g., "Regular", "Premium", "Hotel")
+        /// </summary>
         [Required]
-        public DormType DormType { get; set; }
+        [MaxLength(50)]
+        public string DormTypeName { get; set; }
 
         [Required]
         public string BuildingNumber { get; set; }

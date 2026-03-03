@@ -16,7 +16,6 @@ namespace ASUDorms.Infrastructure.Services
         private readonly IUnitOfWork _unitOfWork;
         private readonly IAuthService _authService;
         private readonly ILogger<ReportService> _logger;
-        private const decimal MEAL_PENALTY_AMOUNT = 95.00m;
 
         public ReportService(IUnitOfWork unitOfWork, IAuthService authService, ILogger<ReportService> logger)
         {
@@ -270,6 +269,16 @@ namespace ASUDorms.Infrastructure.Services
 
             try
             {
+                // Get meal penalty amount from dorm location
+                var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+                if (dormLocation == null)
+                {
+                    _logger.LogError("Dorm location not found: DormLocationId={DormLocationId}", dormLocationId);
+                    throw new KeyNotFoundException($"Dorm location {dormLocationId} not found");
+                }
+
+                var mealPenaltyAmount = dormLocation.MissedMealFeeAmount;
+
                 var studentsQuery = _unitOfWork.Students.Query()
                     .Where(s => s.DormLocationId == dormLocationId && !s.IsDeleted);
 
@@ -308,6 +317,20 @@ namespace ASUDorms.Infrastructure.Services
                                !h.IsDeleted)
                     .ToListAsync();
 
+                // Get paid missed meal tiles to determine IsFeesPaid status
+                var periodRef = $"{fromDate:yyyy-MM-dd}_{toDate:yyyy-MM-dd}";
+                var paidMissedMealTiles = await _unitOfWork.OutstandingPaymentItems
+                    .Query()
+                    .Where(o => o.DormLocationId == dormLocationId &&
+                               o.Reason == Domain.Enums.OutstandingReason.MissedMeals &&
+                               o.IsPaid &&
+                               !o.IsDeleted &&
+                               o.PeriodReference == periodRef)
+                    .ToListAsync();
+                var paidStudentNationalIds = paidMissedMealTiles
+                    .Select(t => t.StudentNationalId)
+                    .ToHashSet();
+
                 var buildingReports = new List<BuildingAbsenceDto>();
 
                 foreach (var buildingGroup in students.GroupBy(s => s.BuildingNumber))
@@ -318,8 +341,7 @@ namespace ASUDorms.Infrastructure.Services
 
                     foreach (var student in buildingGroup)
                     {
-                        // All students are included - no eligibility filter.
-                        // Students with outstanding amounts must still appear so bulk missed meals can add fees to them.
+                        // Include ALL students in reports (not filtered by whether they have missed meals)
 
                         var studentHolidays = holidays.Where(h => h.StudentNationalId == student.NationalId).ToList();
                         var studentMealTransactions = mealTransactions
@@ -369,45 +391,47 @@ namespace ASUDorms.Infrastructure.Services
                         }
 
                         int totalMissedMeals = missedBreakfastDinner + missedLunch;
-
+                        decimal penalty = totalMissedMeals > 0 ? totalMissedMeals * mealPenaltyAmount : 0;
+                        
                         if (totalMissedMeals > 0)
                         {
-                            decimal penalty = totalMissedMeals * MEAL_PENALTY_AMOUNT;
                             buildingTotalMissedMeals += totalMissedMeals;
                             buildingTotalPenalty += penalty;
-
-                            buildingStudents.Add(new StudentAbsenceDetailDto
-                            {
-                                StudentNationalId = student.NationalId,
-                                StudentName = $"{student.FirstName} {student.LastName}",
-                                BuildingNumber = student.BuildingNumber,
-                                RoomNumber = student.RoomNumber,
-                                Faculty = student.Faculty,
-                                Grade = student.Grade,
-                                MissedBreakfastCount = missedBreakfastDinner,
-                                MissedLunchCount = missedLunch,
-                                MissedDinnerCount = 0, // BreakfastDinner is a single meal type
-                                TotalMissedMeals = totalMissedMeals,
-                                TotalPenalty = penalty,
-                                DaysOnHoliday = daysOnHoliday,
-                                IsCurrentlyOnHoliday = studentHolidays.Any(h =>
-                                    h.StartDate.Date <= DateTime.Today &&
-                                    h.EndDate.Date >= DateTime.Today)
-                            });
                         }
-                    }
 
-                    if (buildingStudents.Any())
-                    {
-                        buildingReports.Add(new BuildingAbsenceDto
+                        // Add ALL students regardless of whether they missed meals
+                        buildingStudents.Add(new StudentAbsenceDetailDto
                         {
-                            BuildingNumber = buildingGroup.Key,
-                            TotalStudents = buildingGroup.Count(),
-                            Students = buildingStudents.OrderBy(s => s.StudentName).ToList(),
-                            TotalMissedMeals = buildingTotalMissedMeals,
-                            TotalPenalty = buildingTotalPenalty
+                            StudentNationalId = student.NationalId,
+                            StudentName = $"{student.FirstName} {student.LastName}",
+                            BuildingNumber = student.BuildingNumber,
+                            RoomNumber = student.RoomNumber,
+                            Faculty = student.Faculty,
+                            Grade = student.Grade,
+                            MissedBreakfastCount = missedBreakfastDinner,
+                            MissedLunchCount = missedLunch,
+                            MissedDinnerCount = 0, // BreakfastDinner is a single meal type
+                            TotalMissedMeals = totalMissedMeals,
+                            TotalPenalty = penalty,
+                            IsFeesPaid = paidStudentNationalIds.Contains(student.NationalId),
+                            DaysOnHoliday = daysOnHoliday,
+                            IsCurrentlyOnHoliday = studentHolidays.Any(h =>
+                                h.StartDate.Date <= DateTime.Today &&
+                                h.EndDate.Date >= DateTime.Today)
                         });
                     }
+
+                    // Always add building group (includes all students)
+                    buildingReports.Add(new BuildingAbsenceDto
+                    {
+                        BuildingNumber = buildingGroup.Key,
+                        TotalStudents = buildingGroup.Count(),
+                        Students = buildingStudents.OrderBy(s => s.StudentName).ToList(),
+                        TotalMissedMeals = buildingTotalMissedMeals,
+                        TotalPenalty = buildingTotalPenalty,
+                        PaidStudents = buildingStudents.Count(s => s.IsFeesPaid && s.TotalMissedMeals > 0),
+                        UnpaidStudents = buildingStudents.Count(s => !s.IsFeesPaid && s.TotalMissedMeals > 0)
+                    });
                 }
 
                 var summary = new ReportSummaryDto
@@ -421,7 +445,13 @@ namespace ASUDorms.Infrastructure.Services
                     TotalMissedDinners = buildingReports.Sum(b =>
                         b.Students.Sum(s => s.MissedDinnerCount)),
                     TotalMissedMeals = buildingReports.Sum(b => b.TotalMissedMeals),
-                    TotalPenalty = buildingReports.Sum(b => b.TotalPenalty)
+                    TotalPenalty = buildingReports.Sum(b => b.TotalPenalty),
+                    PaidStudents = buildingReports.Sum(b => b.PaidStudents),
+                    UnpaidStudents = buildingReports.Sum(b => b.UnpaidStudents),
+                    PaidPenalty = buildingReports.Sum(b =>
+                        b.Students.Where(s => s.IsFeesPaid).Sum(s => s.TotalPenalty)),
+                    UnpaidPenalty = buildingReports.Sum(b =>
+                        b.Students.Where(s => !s.IsFeesPaid).Sum(s => s.TotalPenalty))
                 };
 
                 _logger.LogDebug("Meal absence report generated: TotalStudents={TotalStudents}, TotalMissedMeals={TotalMissedMeals}, TotalPenalty={TotalPenalty}",
@@ -645,6 +675,25 @@ namespace ASUDorms.Infrastructure.Services
             return (decimal)actualMeals / expectedMeals * 100;
         }
 
+        /// <summary>
+        /// Check if a PeriodReference string (format: "yyyy-MM-dd_yyyy-MM-dd") covers a specific date
+        /// </summary>
+        private bool DoesPeriodCoverDate(string? periodReference, DateTime date)
+        {
+            if (string.IsNullOrEmpty(periodReference)) return false;
+
+            var parts = periodReference.Split('_');
+            if (parts.Length != 2) return false;
+
+            if (DateTime.TryParse(parts[0], out var startDate) &&
+                DateTime.TryParse(parts[1], out var endDate))
+            {
+                return date.Date >= startDate.Date && date.Date <= endDate.Date;
+            }
+
+            return false;
+        }
+
         public async Task<DailyAbsenceReportDto> GetDailyAbsenceReportAsync(DateTime date)
         {
             var dormLocationId = await _authService.GetSelectedDormLocationIdAsync();
@@ -653,27 +702,21 @@ namespace ASUDorms.Infrastructure.Services
 
             try
             {
+                // Get meal penalty amount from dorm location
+                var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+                if (dormLocation == null)
+                {
+                    _logger.LogError("Dorm location not found: DormLocationId={DormLocationId}", dormLocationId);
+                    throw new KeyNotFoundException($"Dorm location {dormLocationId} not found");
+                }
+
+                var mealPenaltyAmount = dormLocation.MissedMealFeeAmount;
+
+                // Get ALL students (not filtered by payment status)
                 var students = await _unitOfWork.Students
                     .Query()
                     .Where(s => s.DormLocationId == dormLocationId && !s.IsDeleted)
                     .ToListAsync();
-
-                var paymentExemptions = await _unitOfWork.PaymentExemptions
-                    .Query()
-                    .Where(pe => pe.IsActive &&
-                                pe.StartDate.Date <= date.Date &&
-                                pe.EndDate.Date >= date.Date)
-                    .ToListAsync();
-
-                var eligibleStudents = students
-                    .Where(s =>
-                    {
-                        if (s.IsExemptFromFees) return true;
-                        if (s.HasOutstandingPayment)
-                            return paymentExemptions.Any(pe => pe.StudentNationalId == s.NationalId);
-                        return true;
-                    })
-                    .ToList();
 
                 var holidays = await _unitOfWork.Holidays
                     .Query()
@@ -684,21 +727,34 @@ namespace ASUDorms.Infrastructure.Services
 
                 var studentIdsOnHoliday = holidays.Select(h => h.StudentNationalId).Distinct().ToList();
 
-                var studentsExpectedToEat = eligibleStudents
-                    .Where(s => !studentIdsOnHoliday.Contains(s.NationalId))
-                    .ToList();
-
                 var mealTransactions = await _unitOfWork.MealTransactions
                     .Query()
                     .Where(m => m.Date.Date == date.Date && m.DormLocationId == dormLocationId)
                     .Include(m => m.MealType)
                     .ToListAsync();
 
+                // Get paid missed meal tiles for this date to determine IsFeesPaid status
+                // Check tiles whose PeriodReference covers this date
+                var allMissedMealTiles = await _unitOfWork.OutstandingPaymentItems
+                    .Query()
+                    .Where(o => o.DormLocationId == dormLocationId &&
+                               o.Reason == Domain.Enums.OutstandingReason.MissedMeals &&
+                               o.IsPaid &&
+                               !o.IsDeleted)
+                    .ToListAsync();
+
+                // Filter tiles whose period reference covers this date
+                var paidStudentNationalIds = allMissedMealTiles
+                    .Where(t => DoesPeriodCoverDate(t.PeriodReference, date))
+                    .Select(t => t.StudentNationalId)
+                    .ToHashSet();
+
                 var buildingGroups = new List<BuildingDailyAbsenceDto>();
 
-                foreach (var buildingGroup in studentsExpectedToEat.GroupBy(s => s.BuildingNumber))
+                // Process ALL students by building (not just those who missed meals)
+                foreach (var buildingGroup in students.GroupBy(s => s.BuildingNumber))
                 {
-                    var studentsWhoDidntEat = new List<StudentDailyAbsenceDto>();
+                    var allBuildingStudents = new List<StudentDailyAbsenceDto>();
 
                     foreach (var student in buildingGroup)
                     {
@@ -711,37 +767,34 @@ namespace ASUDorms.Infrastructure.Services
                         var hadLunch = studentTransactions
                             .Any(m => m.MealType.Name == "Lunch");
 
-                        if (!hadBreakfastDinner || !hadLunch)
-                        {
-                            var missedCount = 0;
-                            if (!hadBreakfastDinner) missedCount++;
-                            if (!hadLunch) missedCount++;
+                        var missedCount = 0;
+                        if (!hadBreakfastDinner) missedCount++;
+                        if (!hadLunch) missedCount++;
 
-                            studentsWhoDidntEat.Add(new StudentDailyAbsenceDto
-                            {
-                                NationalId = student.NationalId,
-                                StudentId = student.StudentId,
-                                Name = $"{student.FirstName} {student.LastName}",
-                                BuildingNumber = student.BuildingNumber,
-                                RoomNumber = student.RoomNumber,
-                                Faculty = student.Faculty,
-                                MissedBreakfastDinner = !hadBreakfastDinner,
-                                MissedLunch = !hadLunch,
-                                TotalMissedMealsToday = missedCount
-                            });
-                        }
-                    }
-
-                    if (studentsWhoDidntEat.Any())
-                    {
-                        buildingGroups.Add(new BuildingDailyAbsenceDto
+                        // Add ALL students, not just those who missed meals
+                        allBuildingStudents.Add(new StudentDailyAbsenceDto
                         {
-                            BuildingNumber = buildingGroup.Key,
-                            TotalStudentsInBuilding = buildingGroup.Count(),
-                            StudentsWhoDidntEat = studentsWhoDidntEat.Count,
-                            Students = studentsWhoDidntEat.OrderBy(s => s.Name).ToList()
+                            NationalId = student.NationalId,
+                            StudentId = student.StudentId,
+                            Name = $"{student.FirstName} {student.LastName}",
+                            BuildingNumber = student.BuildingNumber,
+                            RoomNumber = student.RoomNumber,
+                            Faculty = student.Faculty,
+                            MissedBreakfastDinner = !hadBreakfastDinner,
+                            MissedLunch = !hadLunch,
+                            TotalMissedMealsToday = missedCount,
+                            IsFeesPaid = paidStudentNationalIds.Contains(student.NationalId)
                         });
                     }
+
+                    // Always add building group (includes all students)
+                    buildingGroups.Add(new BuildingDailyAbsenceDto
+                    {
+                        BuildingNumber = buildingGroup.Key,
+                        TotalStudentsInBuilding = buildingGroup.Count(),
+                        StudentsWhoDidntEat = allBuildingStudents.Count(s => s.TotalMissedMealsToday > 0),
+                        Students = allBuildingStudents.OrderBy(s => s.Name).ToList()
+                    });
                 }
 
                 var totalMissedBreakfastDinner = buildingGroups
@@ -758,7 +811,7 @@ namespace ASUDorms.Infrastructure.Services
                     Date = date,
                     TotalStudents = students.Count,
                     StudentsOnHoliday = studentIdsOnHoliday.Count,
-                    StudentsExpectedToEat = studentsExpectedToEat.Count,
+                    StudentsExpectedToEat = students.Count - studentIdsOnHoliday.Count,
                     StudentsWhoDidntEat = buildingGroups.Sum(b => b.StudentsWhoDidntEat),
                     BuildingGroups = buildingGroups.OrderBy(b => b.BuildingNumber).ToList(),
                     Summary = new DailyAbsenceSummaryDto
@@ -766,7 +819,9 @@ namespace ASUDorms.Infrastructure.Services
                         TotalMissedBreakfastDinner = totalMissedBreakfastDinner,
                         TotalMissedLunch = totalMissedLunch,
                         TotalMissedMeals = totalMissedMeals,
-                        ExpectedPenalty = totalMissedMeals * MEAL_PENALTY_AMOUNT
+                        ExpectedPenalty = totalMissedMeals * mealPenaltyAmount,
+                        PaidStudents = buildingGroups.Sum(b => b.Students.Count(s => s.IsFeesPaid && s.TotalMissedMealsToday > 0)),
+                        UnpaidStudents = buildingGroups.Sum(b => b.Students.Count(s => !s.IsFeesPaid && s.TotalMissedMealsToday > 0))
                     }
                 };
             }
@@ -788,6 +843,16 @@ namespace ASUDorms.Infrastructure.Services
 
             try
             {
+                // Get meal penalty amount from dorm location
+                var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+                if (dormLocation == null)
+                {
+                    _logger.LogError("Dorm location not found: DormLocationId={DormLocationId}", dormLocationId);
+                    throw new KeyNotFoundException($"Dorm location {dormLocationId} not found");
+                }
+
+                var mealPenaltyAmount = dormLocation.MissedMealFeeAmount;
+
                 var students = await _unitOfWork.Students
                     .Query()
                     .Where(s => s.DormLocationId == dormLocationId && !s.IsDeleted)
@@ -814,6 +879,20 @@ namespace ASUDorms.Infrastructure.Services
                                !h.IsDeleted)
                     .ToListAsync();
 
+                // Get paid missed meal tiles to determine IsFeesPaid status
+                var periodRef = $"{fromDate:yyyy-MM-dd}_{toDate:yyyy-MM-dd}";
+                var paidMissedMealTilesMonthly = await _unitOfWork.OutstandingPaymentItems
+                    .Query()
+                    .Where(o => o.DormLocationId == dormLocationId &&
+                               o.Reason == Domain.Enums.OutstandingReason.MissedMeals &&
+                               o.IsPaid &&
+                               !o.IsDeleted &&
+                               o.PeriodReference == periodRef)
+                    .ToListAsync();
+                var paidStudentNationalIdsMonthly = paidMissedMealTilesMonthly
+                    .Select(t => t.StudentNationalId)
+                    .ToHashSet();
+
                 var buildingGroups = new List<BuildingMonthlyAbsenceDto>();
 
                 foreach (var buildingGroup in students.GroupBy(s => s.BuildingNumber))
@@ -822,14 +901,7 @@ namespace ASUDorms.Infrastructure.Services
 
                     foreach (var student in buildingGroup)
                     {
-                        bool isEligibleForPeriod = true;
-                        if (!student.IsExemptFromFees && student.HasOutstandingPayment)
-                        {
-                            isEligibleForPeriod = paymentExemptions
-                                .Any(pe => pe.StudentNationalId == student.NationalId);
-                        }
-
-                        if (!isEligibleForPeriod) continue;
+                        // Include ALL students in the report (no eligibility filter)
 
                         var studentHolidays = holidays
                             .Where(h => h.StudentNationalId == student.NationalId)
@@ -881,37 +953,34 @@ namespace ASUDorms.Infrastructure.Services
 
                         var totalMissedMeals = missedBreakfastDinnerCount + missedLunchCount;
 
-                        if (totalMissedMeals > 0)
+                        // Add ALL students, not just those with missed meals
+                        studentsWithAbsences.Add(new StudentMonthlyAbsenceDto
                         {
-                            studentsWithAbsences.Add(new StudentMonthlyAbsenceDto
-                            {
-                                NationalId = student.NationalId,
-                                StudentId = student.StudentId,
-                                Name = $"{student.FirstName} {student.LastName}",
-                                BuildingNumber = student.BuildingNumber,
-                                RoomNumber = student.RoomNumber,
-                                Faculty = student.Faculty,
-                                TotalMissedMeals = totalMissedMeals,
-                                MissedBreakfastDinnerCount = missedBreakfastDinnerCount,
-                                MissedLunchCount = missedLunchCount,
-                                MissedDates = missedDates.OrderBy(d => d).ToList(),
-                                DaysOnHoliday = daysOnHoliday,
-                                TotalPenalty = totalMissedMeals * MEAL_PENALTY_AMOUNT
-                            });
-                        }
-                    }
-
-                    if (studentsWithAbsences.Any())
-                    {
-                        buildingGroups.Add(new BuildingMonthlyAbsenceDto
-                        {
-                            BuildingNumber = buildingGroup.Key,
-                            TotalStudents = buildingGroup.Count(),
-                            Students = studentsWithAbsences
-                                .OrderByDescending(s => s.TotalMissedMeals)
-                                .ToList()
+                            NationalId = student.NationalId,
+                            StudentId = student.StudentId,
+                            Name = $"{student.FirstName} {student.LastName}",
+                            BuildingNumber = student.BuildingNumber,
+                            RoomNumber = student.RoomNumber,
+                            Faculty = student.Faculty,
+                            TotalMissedMeals = totalMissedMeals,
+                            MissedBreakfastDinnerCount = missedBreakfastDinnerCount,
+                            MissedLunchCount = missedLunchCount,
+                            MissedDates = missedDates.OrderBy(d => d).ToList(),
+                            DaysOnHoliday = daysOnHoliday,
+                            TotalPenalty = totalMissedMeals > 0 ? totalMissedMeals * mealPenaltyAmount : 0,
+                            IsFeesPaid = paidStudentNationalIdsMonthly.Contains(student.NationalId)
                         });
                     }
+
+                    // Always add building group (includes all students)
+                    buildingGroups.Add(new BuildingMonthlyAbsenceDto
+                    {
+                        BuildingNumber = buildingGroup.Key,
+                        TotalStudents = buildingGroup.Count(),
+                        Students = studentsWithAbsences
+                            .OrderByDescending(s => s.TotalMissedMeals)
+                            .ToList()
+                    });
                 }
 
                 var totalDays = (toDate.Date - fromDate.Date).Days + 1;
@@ -931,7 +1000,11 @@ namespace ASUDorms.Infrastructure.Services
                         TotalMissedMeals = buildingGroups.Sum(b => b.Students.Sum(s => s.TotalMissedMeals)),
                         TotalMissedBreakfastDinner = buildingGroups.Sum(b => b.Students.Sum(s => s.MissedBreakfastDinnerCount)),
                         TotalMissedLunch = buildingGroups.Sum(b => b.Students.Sum(s => s.MissedLunchCount)),
-                        TotalPenalty = buildingGroups.Sum(b => b.Students.Sum(s => s.TotalPenalty))
+                        TotalPenalty = buildingGroups.Sum(b => b.Students.Sum(s => s.TotalPenalty)),
+                        PaidStudents = buildingGroups.Sum(b => b.Students.Count(s => s.IsFeesPaid)),
+                        UnpaidStudents = buildingGroups.Sum(b => b.Students.Count(s => !s.IsFeesPaid)),
+                        PaidPenalty = buildingGroups.Sum(b => b.Students.Where(s => s.IsFeesPaid).Sum(s => s.TotalPenalty)),
+                        UnpaidPenalty = buildingGroups.Sum(b => b.Students.Where(s => !s.IsFeesPaid).Sum(s => s.TotalPenalty))
                     }
                 };
             }

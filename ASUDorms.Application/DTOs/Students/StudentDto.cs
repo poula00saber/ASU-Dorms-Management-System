@@ -1,5 +1,4 @@
-﻿using ASUDorms.Domain.Enums;
-using System;
+﻿using System;
 
 namespace ASUDorms.Application.DTOs.Students
 {
@@ -12,10 +11,10 @@ namespace ASUDorms.Application.DTOs.Students
         public string FirstName { get; set; }
         public string LastName { get; set; }
         public string FullName => $"{FirstName} {LastName}";
-        public StudentStatus Status { get; set; }
+        public string Status { get; set; }
         public string Email { get; set; }
         public string PhoneNumber { get; set; }
-        public Religion Religion { get; set; }
+        public string Religion { get; set; }
         public string PhotoUrl { get; set; }
         public string Government { get; set; }
         public string District { get; set; }
@@ -30,7 +29,7 @@ namespace ASUDorms.Application.DTOs.Students
         public string SecondarySchoolGovernment { get; set; }
         public decimal? HighSchoolPercentage { get; set; }
 
-        public DormType DormType { get; set; }
+        public string DormTypeName { get; set; }
         public string BuildingNumber { get; set; }
         public string RoomNumber { get; set; }
         public bool HasSpecialNeeds { get; set; }

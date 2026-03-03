@@ -80,6 +80,11 @@ namespace ASUDorms.Application.DTOs.Payments
         public decimal MissedMealFeePerMeal { get; set; }
         public bool GlobalExemptionApplied { get; set; }
         public DateTime? GlobalExemptionEndDate { get; set; }
+
+        /// <summary>
+        /// Number of students skipped because they already have a tile for this period (paid or unpaid)
+        /// </summary>
+        public int TotalSkipped { get; set; }
     }
 
     /// <summary>

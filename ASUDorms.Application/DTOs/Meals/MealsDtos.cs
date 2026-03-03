@@ -37,11 +37,11 @@ namespace ASUDorms.Application.DTOs.Meals
         public decimal MissedMealFeeAmount { get; set; }
 
         /// <summary>
-        /// Monthly fee amounts per dorm type (from DormLocationMonthlyFees table)
-        /// Key = DormType enum value (1=Regular, 2=Premium, 3=Hotel, etc.)
+        /// Monthly fee amounts per dorm type (from DormTypeConfiguration table)
+        /// Key = DormTypeName (e.g., "Regular", "Premium", "Hotel")
         /// Value = Monthly fee amount
         /// </summary>
-        public Dictionary<int, decimal> MonthlyFees { get; set; } = new();
+        public Dictionary<string, decimal> MonthlyFees { get; set; } = new();
     }
 
     public class AllDormLocationSettingsDto
@@ -62,17 +62,33 @@ namespace ASUDorms.Application.DTOs.Meals
 
     /// <summary>
     /// Update monthly fee amounts for a specific dorm location
-    /// Accepts a dictionary of DormType IDs to fee amounts
-    /// The backend will handle creating/updating DormLocationMonthlyFee records
+    /// Accepts a dictionary of DormTypeName to fee amounts
+    /// The backend will handle creating/updating DormTypeConfiguration records
     /// </summary>
     public class UpdateDormLocationMonthlyFeesDto
     {
         public int DormLocationId { get; set; }
 
         /// <summary>
-        /// Dictionary of DormType ID to monthly fee amount
-        /// Example: { "1": 500.00, "2": 800.00, "3": 1200.00 }
+        /// Dictionary of DormTypeName to monthly fee amount
+        /// Example: { "Regular": 500.00, "Premium": 800.00, "Hotel": 1200.00 }
         /// </summary>
-        public Dictionary<int, decimal> MonthlyFees { get; set; } = new();
+        public Dictionary<string, decimal> MonthlyFees { get; set; } = new();
+    }
+
+    /// <summary>
+    /// DTO for adding a new dorm type with monthly fee
+    /// </summary>
+    public class AddDormTypeDto
+    {
+        /// <summary>
+        /// Name of the new dorm type (e.g., "الفندقي الممتاز")
+        /// </summary>
+        public string DormTypeName { get; set; }
+
+        /// <summary>
+        /// Monthly fee amount for this dorm type
+        /// </summary>
+        public decimal MonthlyFee { get; set; }
     }
 }

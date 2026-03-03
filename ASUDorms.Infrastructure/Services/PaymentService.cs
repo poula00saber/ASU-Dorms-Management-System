@@ -845,36 +845,36 @@ namespace ASUDorms.Infrastructure.Services
 
             _logger.LogInformation("Getting available dorm types for bulk fees: DormLocationId={DormLocationId}", dormLocationId);
 
-            // Get the dorm location to read stored monthly fees
-            var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
+            // Get all dorm type configurations for this location
+            var dormTypeConfigs = await _unitOfWork.DormTypeConfigurations
+                .Query()
+                .Where(d => d.DormLocationId == dormLocationId)
+                .ToListAsync();
 
-            // Get all dorm types used in the current dorm location
+            // Get all dorm types used in the current dorm location from students
             var dormTypeCounts = await _unitOfWork.Students
                 .Query()
                 .Where(s => s.DormLocationId == dormLocationId && !s.IsDeleted)
-                .GroupBy(s => s.DormType)
+                .GroupBy(s => s.DormTypeName)
                 .Select(g => new
                 {
-                    DormType = g.Key,
+                    DormTypeName = g.Key,
                     TotalCount = g.Count(),
                     NonExemptCount = g.Count(s => !s.IsExemptFromFees)
                 })
                 .ToListAsync();
 
-            var result = dormTypeCounts.Select(x => new DormTypeAvailableDto
+            var result = dormTypeCounts.Select(x => 
             {
-                DormTypeId = (int)x.DormType,
-                DormTypeName = GetDormTypeName(x.DormType),
-                StudentCount = x.TotalCount,
-                NonExemptCount = x.NonExemptCount,
-                StoredMonthlyFee = dormLocation != null ? x.DormType switch
+                var config = dormTypeConfigs.FirstOrDefault(c => c.DormTypeName == x.DormTypeName);
+                return new DormTypeAvailableDto
                 {
-                    DormType.Regular => dormLocation.MonthlyFeeRegular,
-                    DormType.Premium => dormLocation.MonthlyFeePremium,
-                    DormType.Hotel => dormLocation.MonthlyFeeHotel,
-                    _ => 0
-                } : 0
-            }).OrderBy(d => d.DormTypeId).ToList();
+                    DormTypeName = x.DormTypeName,
+                    StudentCount = x.TotalCount,
+                    NonExemptCount = x.NonExemptCount,
+                    StoredMonthlyFee = config?.MonthlyFeeAmount ?? 0
+                };
+            }).OrderBy(d => d.DormTypeName).ToList();
 
             _logger.LogInformation("Found {Count} dorm types for bulk fees in dorm location {DormLocationId}",
                 result.Count, dormLocationId);
@@ -896,26 +896,31 @@ namespace ASUDorms.Infrastructure.Services
                 throw new ArgumentException("الشهر مطلوب");
             }
 
-            // Get dorm location for stored fees
-            var dormLocation = await _unitOfWork.DormLocations.GetByIdAsync(dormLocationId);
-            if (dormLocation == null)
-                throw new InvalidOperationException("السكن غير موجود");
+            // Get dorm type configurations for this location
+            var dormTypeConfigs = await _unitOfWork.DormTypeConfigurations
+                .Query()
+                .Where(d => d.DormLocationId == dormLocationId)
+                .ToListAsync();
 
-            // If DormTypeAmounts not provided, use stored values from DormLocation
-            var dormTypeAmounts = dto.DormTypeAmounts ?? new Dictionary<int, decimal>();
+            if (dormTypeConfigs.Count == 0)
+            {
+                throw new InvalidOperationException("لم يتم تعريف أي أنواع سكن لهذا المقر");
+            }
+
+            // If DormTypeAmounts not provided, use stored values from DormTypeConfiguration
+            var dormTypeAmounts = dto.DormTypeAmounts ?? new Dictionary<string, decimal>();
             if (dormTypeAmounts.Count == 0)
             {
-                if (dormLocation.MonthlyFeeRegular > 0)
-                    dormTypeAmounts[(int)DormType.Regular] = dormLocation.MonthlyFeeRegular;
-                if (dormLocation.MonthlyFeePremium > 0)
-                    dormTypeAmounts[(int)DormType.Premium] = dormLocation.MonthlyFeePremium;
-                if (dormLocation.MonthlyFeeHotel > 0)
-                    dormTypeAmounts[(int)DormType.Hotel] = dormLocation.MonthlyFeeHotel;
+                foreach (var config in dormTypeConfigs)
+                {
+                    if (config.MonthlyFeeAmount > 0)
+                        dormTypeAmounts[config.DormTypeName] = config.MonthlyFeeAmount;
+                }
             }
 
             if (dormTypeAmounts.Count == 0)
             {
-                throw new ArgumentException("يجب تحديد المبالغ لنوع سكن واحد على الأقل أو تعيين الرسوم الشهرية في إعدادات السكن");
+                throw new ArgumentException("يجب تحديد المبالغ لنوع سكن واحد على الأقل");
             }
 
             _logger.LogInformation("Starting bulk monthly fees: DormLocationId={DormLocationId}, Month={Month}, DormTypes={DormTypeCount}",
@@ -935,25 +940,25 @@ namespace ASUDorms.Infrastructure.Services
                         && !s.IsExemptFromFees)
                     .ToListAsync();
 
-                // Group students by dorm type
-                var studentsByDormType = students.GroupBy(s => s.DormType).ToList();
+                // Group students by dorm type name
+                var studentsByDormType = students.GroupBy(s => s.DormTypeName).ToList();
 
                 foreach (var groupedStudents in studentsByDormType)
                 {
-                    int dormTypeId = (int)groupedStudents.Key;
+                    string dormTypeName = groupedStudents.Key;
                     
                     // Check if this dorm type has a fee amount specified
-                    if (!dormTypeAmounts.ContainsKey(dormTypeId))
+                    if (!dormTypeAmounts.ContainsKey(dormTypeName))
                     {
-                        _logger.LogDebug("No fee amount specified for dorm type {DormType}, skipping", dormTypeId);
+                        _logger.LogDebug("No fee amount specified for dorm type {DormType}, skipping", dormTypeName);
                         continue;
                     }
 
-                    decimal feeAmount = dormTypeAmounts[dormTypeId];
+                    decimal feeAmount = dormTypeAmounts[dormTypeName];
 
                     if (feeAmount <= 0)
                     {
-                        _logger.LogWarning("Invalid fee amount for dorm type {DormType}: {Amount}", dormTypeId, feeAmount);
+                        _logger.LogWarning("Invalid fee amount for dorm type {DormType}: {Amount}", dormTypeName, feeAmount);
                         continue;
                     }
 
@@ -985,14 +990,14 @@ namespace ASUDorms.Infrastructure.Services
                         totalAmountAdded += feeAmount;
                     }
 
-                    if (!result.ProcessedByDormType.ContainsKey(dormTypeId))
+                    if (!result.ProcessedByDormType.ContainsKey(dormTypeName))
                     {
-                        result.ProcessedByDormType[dormTypeId] = 0;
+                        result.ProcessedByDormType[dormTypeName] = 0;
                     }
-                    result.ProcessedByDormType[dormTypeId] += groupedStudents.Count();
+                    result.ProcessedByDormType[dormTypeName] += groupedStudents.Count();
 
                     _logger.LogInformation("Added fee {Amount} to {Count} students in dorm type {DormType}",
-                        feeAmount, groupedStudents.Count(), dormTypeId);
+                        feeAmount, groupedStudents.Count(), dormTypeName);
                 }
 
                 // Save all changes
@@ -1017,17 +1022,6 @@ namespace ASUDorms.Infrastructure.Services
             }
         }
 
-        private string GetDormTypeName(DormType dormType)
-        {
-            return dormType switch
-            {
-                DormType.Regular => "عادي",
-                DormType.Premium => "مميز",
-                DormType.Hotel => "فندقي",
-                _ => dormType.ToString()
-            };
-        }
-
         // =====================================================
         // OUTSTANDING PAYMENT TILES
         // =====================================================
@@ -1039,9 +1033,11 @@ namespace ASUDorms.Infrastructure.Services
             _logger.LogDebug("Getting students with outstanding tiles: DormLocationId={DormLocationId}, Search={Search}",
                 dormLocationId, search ?? "none");
 
+            // Get ALL students (not filtered by HasOutstandingPayment)
+            // This allows viewing all students and their tiles in the reports
             var studentsQuery = _unitOfWork.Students
                 .Query()
-                .Where(s => s.DormLocationId == dormLocationId && !s.IsDeleted && s.HasOutstandingPayment);
+                .Where(s => s.DormLocationId == dormLocationId && !s.IsDeleted);
 
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -1059,6 +1055,7 @@ namespace ASUDorms.Infrastructure.Services
 
             var studentNationalIds = students.Select(s => s.NationalId).ToList();
 
+            // Get outstanding tiles for ALL students (including those with no tiles)
             var allTiles = await _unitOfWork.OutstandingPaymentItems
                 .Query()
                 .Where(o => studentNationalIds.Contains(o.StudentNationalId) && !o.IsPaid && !o.IsDeleted)
@@ -1066,6 +1063,9 @@ namespace ASUDorms.Infrastructure.Services
                 .ToListAsync();
 
             var tilesByStudent = allTiles.GroupBy(t => t.StudentNationalId).ToDictionary(g => g.Key, g => g.ToList());
+
+            _logger.LogDebug("Retrieved {StudentCount} students with {TileCount} outstanding tiles",
+                students.Count, allTiles.Count);
 
             return students.Select(s => new StudentOutstandingTilesDto
             {
@@ -1237,8 +1237,22 @@ namespace ASUDorms.Infrastructure.Services
 
                 var studentsByNationalId = allStudents.ToDictionary(s => s.NationalId, s => s);
 
+                // Check which students already have outstanding tiles for this exact period (prevent double-charging)
+                var periodRef = $"{dto.FromDate:yyyy-MM-dd}_{dto.ToDate:yyyy-MM-dd}";
+                var existingTilesForPeriod = await _unitOfWork.OutstandingPaymentItems
+                    .Query()
+                    .Where(o => o.DormLocationId == dormLocationId &&
+                               o.Reason == OutstandingReason.MissedMeals &&
+                               !o.IsDeleted &&
+                               o.PeriodReference == periodRef)
+                    .ToListAsync();
+                var studentsAlreadyCharged = existingTilesForPeriod
+                    .Select(t => t.StudentNationalId)
+                    .ToHashSet();
+
                 int totalProcessed = 0;
                 int totalMissedMeals = 0;
+                int totalSkipped = 0;
                 decimal totalAmountAdded = 0;
 
                 // Process each building's students from the report
@@ -1252,6 +1266,15 @@ namespace ASUDorms.Infrastructure.Services
                         var missedCount = studentAbsence.TotalMissedMeals;
                         if (missedCount <= 0)
                             continue;
+
+                        // Skip students who already have a tile for this period (paid or unpaid)
+                        if (studentsAlreadyCharged.Contains(student.NationalId))
+                        {
+                            totalSkipped++;
+                            _logger.LogDebug("Skipping student {StudentId} - already charged for period {Period}",
+                                student.StudentId, periodRef);
+                            continue;
+                        }
 
                         var feeAmount = missedCount * missedMealFee;
 
@@ -1305,10 +1328,13 @@ namespace ASUDorms.Infrastructure.Services
                 result.TotalStudentsProcessed = totalProcessed;
                 result.TotalMissedMealsFound = totalMissedMeals;
                 result.TotalAmountAdded = totalAmountAdded;
-                result.Message = $"تم إضافة رسوم الوجبات الفائتة بنجاح لـ {totalProcessed} طالب ({totalMissedMeals} وجبة) بإجمالي {totalAmountAdded:F2}";
+                result.TotalSkipped = totalSkipped;
+                result.Message = totalSkipped > 0
+                    ? $"تم إضافة رسوم الوجبات الفائتة بنجاح لـ {totalProcessed} طالب ({totalMissedMeals} وجبة) بإجمالي {totalAmountAdded:F2} - تم تخطي {totalSkipped} طالب (مُحاسبين مسبقاً)"
+                    : $"تم إضافة رسوم الوجبات الفائتة بنجاح لـ {totalProcessed} طالب ({totalMissedMeals} وجبة) بإجمالي {totalAmountAdded:F2}";
 
-                _logger.LogInformation("Bulk missed meals completed: Students={Students}, Meals={Meals}, Amount={Amount}",
-                    totalProcessed, totalMissedMeals, totalAmountAdded);
+                _logger.LogInformation("Bulk missed meals completed: Students={Students}, Meals={Meals}, Amount={Amount}, Skipped={Skipped}",
+                    totalProcessed, totalMissedMeals, totalAmountAdded, totalSkipped);
 
                 return result;
             }

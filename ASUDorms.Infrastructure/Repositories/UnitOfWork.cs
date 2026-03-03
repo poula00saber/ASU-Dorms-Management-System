@@ -28,7 +28,7 @@ namespace ASUDorms.Infrastructure.Repositories
             PaymentExemptions = new Repository<PaymentExemption>(_context);
             PaymentTransactions = new Repository<PaymentTransaction>(_context);
             OutstandingPaymentItems = new Repository<OutstandingPaymentItem>(_context);
-            DormLocationMonthlyFees = new Repository<DormLocationMonthlyFee>(_context);
+            DormTypeConfigurations = new Repository<DormTypeConfiguration>(_context);
         }
 
         public IRepository<DormLocation> DormLocations { get; }
@@ -40,7 +40,7 @@ namespace ASUDorms.Infrastructure.Repositories
         public IRepository<PaymentExemption> PaymentExemptions { get; }
         public IRepository<PaymentTransaction> PaymentTransactions { get; }
         public IRepository<OutstandingPaymentItem> OutstandingPaymentItems { get; }
-        public IRepository<DormLocationMonthlyFee> DormLocationMonthlyFees { get; }
+        public IRepository<DormTypeConfiguration> DormTypeConfigurations { get; }
 
         public async Task<int> SaveChangesAsync()
         {

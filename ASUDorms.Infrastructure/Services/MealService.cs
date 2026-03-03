@@ -431,6 +431,8 @@ namespace ASUDorms.Infrastructure.Services
             return new MealSettingsDto
             {
                 AllowCombinedMealScan = dormLocation?.AllowCombinedMealScan ?? false,
+                // If combined meal scanning is enabled, use LunchStartTime and LunchEndTime for the combined meal times
+                // If combined meal scanning is disabled, use all 4 fields separately
                 BreakfastDinnerStartTime = FormatTime(dormLocation?.BreakfastDinnerStartTime ?? new TimeSpan(17, 0, 0)),
                 BreakfastDinnerEndTime = FormatTime(dormLocation?.BreakfastDinnerEndTime ?? new TimeSpan(21, 0, 0)),
                 LunchStartTime = FormatTime(dormLocation?.LunchStartTime ?? new TimeSpan(13, 0, 0)),
@@ -483,12 +485,12 @@ namespace ASUDorms.Infrastructure.Services
             // For each dorm location, get its monthly fees from the normalized table
             foreach (var dormLocation in dormLocations)
             {
-                var monthlyFees = await _unitOfWork.DormLocationMonthlyFees
+                var dormTypeConfigs = await _unitOfWork.DormTypeConfigurations
                     .Query()
-                    .Where(mf => mf.DormLocationId == dormLocation.Id)
+                    .Where(dtc => dtc.DormLocationId == dormLocation.Id)
                     .ToListAsync();
 
-                var feesDict = monthlyFees.ToDictionary(mf => mf.DormTypeId, mf => mf.MonthlyFeeAmount);
+                var feesDict = dormTypeConfigs.ToDictionary(dtc => dtc.DormTypeName, dtc => dtc.MonthlyFeeAmount);
 
                 result.DormLocations.Add(new DormLocationMealSettingsDto
                 {
@@ -558,44 +560,44 @@ namespace ASUDorms.Infrastructure.Services
 
             try
             {
-                // Get existing fees for this dorm location
-                var existingFees = await _unitOfWork.DormLocationMonthlyFees
+                // Get existing configs for this dorm location
+                var existingConfigs = await _unitOfWork.DormTypeConfigurations
                     .Query()
-                    .Where(mf => mf.DormLocationId == dto.DormLocationId)
+                    .Where(dtc => dtc.DormLocationId == dto.DormLocationId)
                     .ToListAsync();
 
-                var existingDict = existingFees.ToDictionary(mf => mf.DormTypeId);
+                var existingDict = existingConfigs.ToDictionary(dtc => dtc.DormTypeName);
 
-                // Update or create fees
-                foreach (var (dormTypeId, feeAmount) in dto.MonthlyFees)
+                // Update or create configs
+                foreach (var (dormTypeName, feeAmount) in dto.MonthlyFees)
                 {
-                    if (existingDict.TryGetValue(dormTypeId, out var existingFee))
+                    if (existingDict.TryGetValue(dormTypeName, out var existingConfig))
                     {
                         // Update existing
-                        existingFee.MonthlyFeeAmount = feeAmount;
-                        _unitOfWork.DormLocationMonthlyFees.Update(existingFee);
+                        existingConfig.MonthlyFeeAmount = feeAmount;
+                        _unitOfWork.DormTypeConfigurations.Update(existingConfig);
                     }
                     else
                     {
                         // Create new
-                        var newFee = new DormLocationMonthlyFee
+                        var newConfig = new DormTypeConfiguration
                         {
                             DormLocationId = dto.DormLocationId,
-                            DormTypeId = dormTypeId,
+                            DormTypeName = dormTypeName,
                             MonthlyFeeAmount = feeAmount
                         };
-                        await _unitOfWork.DormLocationMonthlyFees.AddAsync(newFee);
+                        await _unitOfWork.DormTypeConfigurations.AddAsync(newConfig);
                     }
                 }
 
-                // Delete fees not in the new list
-                var feesToDelete = existingFees
-                    .Where(ef => !dto.MonthlyFees.ContainsKey(ef.DormTypeId))
+                // Delete configs not in the new list
+                var configsToDelete = existingConfigs
+                    .Where(ec => !dto.MonthlyFees.ContainsKey(ec.DormTypeName))
                     .ToList();
 
-                foreach (var fee in feesToDelete)
+                foreach (var config in configsToDelete)
                 {
-                    _unitOfWork.DormLocationMonthlyFees.Delete(fee);
+                    _unitOfWork.DormTypeConfigurations.Delete(config);
                 }
 
                 await _unitOfWork.SaveChangesAsync();
@@ -608,6 +610,77 @@ namespace ASUDorms.Infrastructure.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error updating monthly fees for DormLocationId={DormLocationId}", dto.DormLocationId);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Get all available dorm types for the current dorm location
+        /// </summary>
+        public async Task<List<string>> GetAvailableDormTypesAsync()
+        {
+            var dormLocationId = await _authService.GetCurrentDormLocationIdAsync();
+
+            var dormTypes = await _unitOfWork.DormTypeConfigurations
+                .Query()
+                .Where(dtc => dtc.DormLocationId == dormLocationId)
+                .Select(dtc => dtc.DormTypeName)
+                .Distinct()
+                .OrderBy(name => name)
+                .ToListAsync();
+
+            _logger.LogDebug("Retrieved {Count} available dorm types for DormLocationId={DormLocationId}",
+                dormTypes.Count, dormLocationId);
+
+            return dormTypes;
+        }
+
+        /// <summary>
+        /// Add a new dorm type with monthly fee for the current dorm location
+        /// </summary>
+        public async Task<bool> AddDormTypeAsync(AddDormTypeDto dto)
+        {
+            if (string.IsNullOrWhiteSpace(dto.DormTypeName))
+            {
+                _logger.LogWarning("Dorm type name is empty");
+                return false;
+            }
+
+            var dormLocationId = await _authService.GetCurrentDormLocationIdAsync();
+
+            try
+            {
+                // Check if dorm type already exists for this location
+                var existingType = await _unitOfWork.DormTypeConfigurations
+                    .Query()
+                    .FirstOrDefaultAsync(dtc => dtc.DormLocationId == dormLocationId && dtc.DormTypeName == dto.DormTypeName);
+
+                if (existingType != null)
+                {
+                    _logger.LogWarning("Dorm type already exists: DormTypeName={DormTypeName}, DormLocationId={DormLocationId}",
+                        dto.DormTypeName, dormLocationId);
+                    return false;
+                }
+
+                // Create new dorm type configuration
+                var newConfig = new DormTypeConfiguration
+                {
+                    DormLocationId = dormLocationId,
+                    DormTypeName = dto.DormTypeName,
+                    MonthlyFeeAmount = dto.MonthlyFee
+                };
+
+                await _unitOfWork.DormTypeConfigurations.AddAsync(newConfig);
+                await _unitOfWork.SaveChangesAsync();
+
+                _logger.LogInformation("New dorm type added: DormTypeName={DormTypeName}, DormLocationId={DormLocationId}, MonthlyFee={MonthlyFee}",
+                    dto.DormTypeName, dormLocationId, dto.MonthlyFee);
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error adding new dorm type: DormTypeName={DormTypeName}", dto.DormTypeName);
                 return false;
             }
         }

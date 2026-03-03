@@ -33,6 +33,12 @@ namespace ASUDorms.Application.DTOs.Reports
         public bool MissedBreakfastDinner { get; set; }
         public bool MissedLunch { get; set; }
         public int TotalMissedMealsToday { get; set; }
+
+        /// <summary>
+        /// Whether the missed meal fees for this student have been paid.
+        /// True = missed + paid, False = missed + unpaid
+        /// </summary>
+        public bool IsFeesPaid { get; set; }
     }
 
     public class DailyAbsenceSummaryDto
@@ -41,6 +47,16 @@ namespace ASUDorms.Application.DTOs.Reports
         public int TotalMissedLunch { get; set; }
         public int TotalMissedMeals { get; set; }
         public decimal ExpectedPenalty { get; set; }
+
+        /// <summary>
+        /// Number of students whose missed meal fees have been paid
+        /// </summary>
+        public int PaidStudents { get; set; }
+
+        /// <summary>
+        /// Number of students whose missed meal fees are still unpaid
+        /// </summary>
+        public int UnpaidStudents { get; set; }
     }
 
     public class MonthlyAbsenceReportDto
@@ -73,6 +89,12 @@ namespace ASUDorms.Application.DTOs.Reports
         public List<DateTime> MissedDates { get; set; }
         public int DaysOnHoliday { get; set; }
         public decimal TotalPenalty { get; set; }
+
+        /// <summary>
+        /// Whether the missed meal fees for this student have been paid.
+        /// True = missed + paid, False = missed + unpaid
+        /// </summary>
+        public bool IsFeesPaid { get; set; }
     }
 
     public class MonthlyAbsenceSummaryDto
@@ -82,5 +104,25 @@ namespace ASUDorms.Application.DTOs.Reports
         public int TotalMissedBreakfastDinner { get; set; }
         public int TotalMissedLunch { get; set; }
         public decimal TotalPenalty { get; set; }
+
+        /// <summary>
+        /// Number of students whose missed meal fees have been paid
+        /// </summary>
+        public int PaidStudents { get; set; }
+
+        /// <summary>
+        /// Number of students whose missed meal fees are still unpaid
+        /// </summary>
+        public int UnpaidStudents { get; set; }
+
+        /// <summary>
+        /// Total penalty amount that has been paid
+        /// </summary>
+        public decimal PaidPenalty { get; set; }
+
+        /// <summary>
+        /// Total penalty amount still unpaid
+        /// </summary>
+        public decimal UnpaidPenalty { get; set; }
     }
 }

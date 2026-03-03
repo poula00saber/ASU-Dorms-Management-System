@@ -24,6 +24,12 @@ namespace ASUDorms.Application.DTOs.Reports
         // Financial
         public decimal TotalPenalty { get; set; }
 
+        /// <summary>
+        /// Whether the missed meal fees for this student have been paid.
+        /// True = missed + paid, False = missed + unpaid
+        /// </summary>
+        public bool IsFeesPaid { get; set; }
+
         // Holiday info
         public int DaysOnHoliday { get; set; }
         public bool IsCurrentlyOnHoliday { get; set; }

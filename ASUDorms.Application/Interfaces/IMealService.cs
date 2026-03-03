@@ -18,5 +18,15 @@ namespace ASUDorms.Application.Interfaces
 
         // Monthly fee amounts per dorm type (stored in DormLocation)
         Task<bool> UpdateDormLocationMonthlyFeesAsync(UpdateDormLocationMonthlyFeesDto dto);
+
+        /// <summary>
+        /// Get all available dorm types for the current dorm location
+        /// </summary>
+        Task<List<string>> GetAvailableDormTypesAsync();
+
+        /// <summary>
+        /// Add a new dorm type with monthly fee for the current dorm location
+        /// </summary>
+        Task<bool> AddDormTypeAsync(AddDormTypeDto dto);
     }
 }

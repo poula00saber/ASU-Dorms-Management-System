@@ -1,8 +1,8 @@
-﻿using ASUDorms.Domain.Enums;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using ASUDorms.Domain.Enums;
 
 namespace ASUDorms.Domain.Entities
 {
@@ -90,8 +90,12 @@ namespace ASUDorms.Domain.Entities
         public decimal? HighSchoolPercentage { get; set; }
 
         // Dorm Information
+        /// <summary>
+        /// Dorm type name (e.g., "Regular", "Premium", "Hotel") - now stored as string for consistency
+        /// </summary>
         [Required]
-        public DormType DormType { get; set; }
+        [MaxLength(50)]
+        public string DormTypeName { get; set; }
 
         [Required]
         [MaxLength(10)]

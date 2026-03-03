@@ -207,6 +207,54 @@ namespace ASU_Dorms_Management_System.Controllers
             return BadRequest(new { message = "فشل في تحديث رسوم الإيجار الشهري" });
         }
 
+        /// <summary>
+        /// Get all available dorm types for the current dorm location
+        /// Returns list of dorm type names from DormTypeConfiguration
+        /// </summary>
+        [HttpGet("available-dorm-types")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> GetAvailableDormTypes()
+        {
+            _logger.LogDebug("Getting available dorm types");
+
+            var dormTypes = await _mealService.GetAvailableDormTypesAsync();
+
+            _logger.LogDebug("Retrieved {Count} available dorm types", dormTypes.Count);
+            return Ok(dormTypes);
+        }
+
+        /// <summary>
+        /// Add a new dorm type with monthly fee for the current dorm location
+        /// </summary>
+        [HttpPost("add-dorm-type")]
+        [Authorize(Roles = "Registration")]
+        public async Task<IActionResult> AddDormType([FromBody] AddDormTypeDto dto)
+        {
+            _logger.LogInformation("Adding new dorm type: DormTypeName={DormTypeName}, MonthlyFee={MonthlyFee}",
+                dto.DormTypeName, dto.MonthlyFee);
+
+            if (string.IsNullOrWhiteSpace(dto.DormTypeName))
+            {
+                return BadRequest(new { message = "اسم نوع السكن مطلوب" });
+            }
+
+            if (dto.MonthlyFee < 0)
+            {
+                return BadRequest(new { message = "الرسوم الشهرية لا يمكن أن تكون سالبة" });
+            }
+
+            var success = await _mealService.AddDormTypeAsync(dto);
+
+            if (success)
+            {
+                _logger.LogInformation("Dorm type added successfully: DormTypeName={DormTypeName}", dto.DormTypeName);
+                return Ok(new { message = $"تم إضافة نوع السكن '{dto.DormTypeName}' بنجاح" });
+            }
+
+            _logger.LogError("Failed to add dorm type: DormTypeName={DormTypeName}", dto.DormTypeName);
+            return BadRequest(new { message = "فشل في إضافة نوع السكن" });
+        }
+
         private string HashString(string input)
         {
             if (string.IsNullOrEmpty(input)) return "null";

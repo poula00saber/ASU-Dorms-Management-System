@@ -4,10 +4,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace ASUDorms.Domain.Entities
 {
     /// <summary>
-    /// Stores monthly fee amounts for each dorm type per dorm location.
-    /// This separates the multivalued attribute into its own table (1NF).
+    /// Stores dorm type configurations with their names and monthly fee amounts per location.
+    /// Replaces the enum-based approach with a more flexible, database-driven configuration.
     /// </summary>
-    public class DormLocationMonthlyFee : BaseEntity
+    public class DormTypeConfiguration : BaseEntity
     {
         [Key]
         public int Id { get; set; }
@@ -17,12 +17,15 @@ namespace ASUDorms.Domain.Entities
         public int DormLocationId { get; set; }
 
         /// <summary>
-        /// The dorm type ID (1=Regular, 2=Premium, 3=Hotel, etc.)
-        /// This is stored as an int to match the DormType enum value
+        /// Dorm type name (e.g., "Regular", "Premium", "Hotel")
         /// </summary>
         [Required]
-        public int DormTypeId { get; set; }
+        [MaxLength(50)]
+        public string DormTypeName { get; set; }
 
+        /// <summary>
+        /// Monthly fee amount for this dorm type at this location
+        /// </summary>
         [Required]
         [Column(TypeName = "decimal(18,2)")]
         public decimal MonthlyFeeAmount { get; set; }

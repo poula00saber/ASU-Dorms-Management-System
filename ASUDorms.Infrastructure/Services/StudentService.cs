@@ -106,7 +106,7 @@
                     SecondarySchoolName = dto.SecondarySchoolName,
                     SecondarySchoolGovernment = dto.SecondarySchoolGovernment,
                     HighSchoolPercentage = dto.HighSchoolPercentage,
-                    DormType = dto.DormType,
+                    DormTypeName = dto.DormTypeName,
                     BuildingNumber = dto.BuildingNumber,
                     RoomNumber = dto.RoomNumber,
                     HasSpecialNeeds = dto.HasSpecialNeeds,
@@ -214,7 +214,7 @@
                 student.SecondarySchoolName = dto.SecondarySchoolName;
                 student.SecondarySchoolGovernment = dto.SecondarySchoolGovernment;
                 student.HighSchoolPercentage = dto.HighSchoolPercentage;
-                student.DormType = dto.DormType;
+                student.DormTypeName = dto.DormTypeName;
                 student.BuildingNumber = dto.BuildingNumber;
                 student.RoomNumber = dto.RoomNumber;
                 student.HasSpecialNeeds = dto.HasSpecialNeeds;
@@ -680,10 +680,10 @@
                     IsEgyptian = student.IsEgyptian,
                     FirstName = student.FirstName,
                     LastName = student.LastName,
-                    Status = student.Status,
+                    Status = student.Status.ToString(),
                     Email = student.Email,
                     PhoneNumber = student.PhoneNumber,
-                    Religion = student.Religion,
+                    Religion = student.Religion.ToString(),
                     PhotoUrl = student.PhotoUrl,
                     Government = student.Government,
                     District = student.District,
@@ -695,7 +695,7 @@
                     SecondarySchoolName = student.SecondarySchoolName,
                     SecondarySchoolGovernment = student.SecondarySchoolGovernment,
                     HighSchoolPercentage = student.HighSchoolPercentage,
-                    DormType = student.DormType,
+                    DormTypeName = student.DormTypeName,
                     BuildingNumber = student.BuildingNumber,
                     RoomNumber = student.RoomNumber,
                     HasSpecialNeeds = student.HasSpecialNeeds,

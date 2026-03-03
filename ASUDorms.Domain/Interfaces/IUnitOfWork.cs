@@ -18,7 +18,7 @@ namespace ASUDorms.Domain.Interfaces
         IRepository<PaymentExemption> PaymentExemptions { get; }
         IRepository<PaymentTransaction> PaymentTransactions { get; }
         IRepository<OutstandingPaymentItem> OutstandingPaymentItems { get; }
-        IRepository<DormLocationMonthlyFee> DormLocationMonthlyFees { get; }
+        IRepository<DormTypeConfiguration> DormTypeConfigurations { get; }
         Task<int> SaveChangesAsync();
         Task BeginTransactionAsync();
         Task CommitTransactionAsync();
